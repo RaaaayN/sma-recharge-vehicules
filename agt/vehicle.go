@@ -2,6 +2,8 @@ package agt
 
 import (
 	"context"
+	"math"
+	"sma/config"
 )
 
 //Définition de l'etat du vehicule (branché/débranché)
@@ -19,17 +21,17 @@ type Vehicle struct {
 	//Batterie
 	BatteryCapacity    float64
 	MaxPowerAcceptedKW float64
-	CurrentSoC         float64
-	TargetSoC          float64
+	CurrentSoC         float64 //% compris entre 0 et 1
+	TargetSoC          float64 //%
 
 	//arrivee et depart
 	ArrivalTick int
 	DepartTick  int
 
 	//Caractere du proprietaire du vehicule
-	Alpha float64
-	Beta  float64
-	Gamma float64
+	alpha float64 //coef de peut de la panne
+	beta  float64 //coef de pression du temps
+	gamma float64 //% du prix WTPmax a partir duquel il considère que c'est un prix bon marché
 
 	//Etat spatial sur parking
 	State             VehicleState
@@ -64,16 +66,17 @@ func (v *Vehicle) Start(ctx context.Context) {
 // Créer un nouveau vehicule et renvoyer son adresse memoire
 func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arrTick, depTick int, alpha, beta, gamma float64) *Vehicle {
 	return &Vehicle{
+
 		ID:                 id,
 		BatteryCapacity:    batCapKWh,
-		MaxPowerAcceptedKW: maxPowerAccKW,
-		CurrentSoC:         curSoC,
-		TargetSoC:          targetSoC,
+		MaxPowerAcceptedKW: maxPowAccKW,
+		CurrentSoC:         curSoc,
+		TargetSoC:          targetSoc,
 		ArrivalTick:        arrTick,
 		DepartTick:         depTick,
-		Alpha:              alpha,
-		Beta:               beta,
-		Gamma:              gamma,
+		alpha:              alpha,
+		beta:               beta,
+		gamma:              gamma,
 		State:              VehicleUnplugged,
 		AssignedChargerID:  -1,
 		Cin:                make(chan Message),
@@ -104,8 +107,52 @@ func (v *Vehicle) Act() {
 	}
 }
 
-// ComputeRequestedPower calcule la puissance demandée par le véhicule en fonction du tick courant et du prix proposé par le manager
-// TODO : version provisoire, renvoie la puissance max acceptée par le véhicule
-func (v *Vehicle) ComputeRequestedPower(tick int, price float64) float64 {
-	return v.MaxPowerAcceptedKW
+func (v *Vehicle) computeMu(currentTick int) float64 {
+	//Temps nécessaire pour finir la charge / temps qu'il reste de disponible
+
+	neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
+
+	remainingTime := float64(v.DepartTick-currentTick) * (config.TickMinutes / 60) //en heure car kwh dans la formule de mu
+	if remainingTime <= 0 {                                                        //Eviter la division par 0
+		return 0.0
+	}
+
+	return (neededKWh / v.MaxPowerAcceptedKW) / remainingTime
+}
+
+// WTPmax
+func (v *Vehicle) ComputeWTPMax(currentTick int) float64 {
+	neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
+	if neededKWh <= 0.01 || currentTick >= v.DepartTick {
+		return 0.0
+	}
+
+	mu := v.computeMu(currentTick)
+
+	return config.HomeRefPrice * (1 + v.alpha*math.Pow(1-v.CurrentSoC, 2) + v.beta*mu)
+}
+
+// WTPfull
+func (v *Vehicle) ComputeWTPFull(currentTick int) float64 {
+	wtpMax := v.ComputeWTPMax(currentTick)
+
+	return math.Max(config.HomeRefPrice, v.gamma*wtpMax)
+}
+
+// Puissance demandé par le vehicule par rapport au prix affiché par le parking
+func (v *Vehicle) ComputeRequestedPower(currentTick int, displayedPrice float64) float64 {
+	wtpMax := v.ComputeWTPMax(currentTick)
+	wtpFull := v.ComputeWTPFull(currentTick)
+
+	if displayedPrice <= wtpFull {
+		return math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW)
+	}
+
+	requestedPower := math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW*(wtpMax-displayedPrice)/(wtpMax-wtpFull))
+
+	if displayedPrice >= wtpMax || requestedPower < config.MinChargerPowerKW {
+		return 0.0
+	}
+
+	return requestedPower
 }
