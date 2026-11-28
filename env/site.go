@@ -12,11 +12,11 @@ const (
 
 // Charger
 type Charger struct {
-	ID       string
+	ID       int
 	Kind     ChargerKind
 	MaxPower float64
 	MinPower float64
-	Occupant *int // pointeur vers l'ID du véhicule qui occupe la borne,passe à null si la borne est libre
+	Occupant int // ID du véhicule qui occupe la borne,passe à null si la borne est libre
 }
 
 // je sais pas si on le fait comme ça

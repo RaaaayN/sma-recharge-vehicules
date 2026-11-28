@@ -1,8 +1,22 @@
 package config
 
+
+//Cste pour vehicle.go
 const (
 	MaxChargerPowerKW = 7.4  // Puissance max d'une borne AC --> Myriam
 	MinChargerPowerKW = 1.4  // Puissance min à laquelle peut charger une voiture ou une borne jsp ce qui est le plus pertinent --> Myriam
-	TickMinutes       = 10.0 // Pas de temps de la simulation --> Aghate
 	HomeRefPrice      = 0.17 // Tarif de référence à domicile --> Benoit
+)
+
+//Cste pour manager.go
+
+const(
+	MaxSitePowerKW = 60 //Myriam je crois que tu avais dit 60 ?
+)
+
+// Faire une fonction pour calculer le prix de base du marché --> avec les resultat de l'état de l'art Benoit 
+
+//Cste pour simulation.go
+const(
+	TickMinutes = 10 //Durée d'un tick en minutes
 )
