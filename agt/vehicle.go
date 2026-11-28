@@ -1,3 +1,28 @@
+// ============================================================================
+// FICHIER : agt/vehicle.go
+// RÔLE : Agent autonome représentant un Véhicule Électrique et son conducteur.
+//        Chaque véhicule tourne dans sa propre goroutine (Start).
+// IMPORTS : "context", "math", "sma/config".
+// ============================================================================
+//
+// CE QUI EST DÉJÀ CODÉ :
+// - Struct Vehicle (batterie, ArrivalTick/DepartTick, alpha/beta/gamma, State, Cin).
+// - Modèle décisionnel économique :
+//   * computeMu(tick)          : indice d'urgence temporelle
+//   * ComputeWTPMax(tick)      : prix plafond au-delà duquel il coupe (0 kW)
+//   * ComputeWTPFull(tick)     : prix plancher en dessous duquel il charge à fond
+//   * ComputeRequestedPower()  : courbe dégressive linéaire + plancher 1.4 kW
+//
+// CE QU'IL RESTE À AJOUTER (4 petites lignes pour l'autonomie spatiale) :
+// 1. Ajouter le champ privé `env ParkingEnv` dans struct Vehicle et NewVehicle(...).
+// 2. Ajouter la méthode `UpdateParkingState()` :
+//    - Percept : lit `tick := v.env.CurrentTick()`
+//    - Deliberate & Act :
+//      * Si Unplugged et tick >= ArrivalTick et tick < DepartTick et pas plein -> v.env.TryPlug(v.ID)
+//      * Si Plugged et (tick >= DepartTick ou batterie pleine) -> v.env.Unplug(v.ID, v.AssignedChargerID)
+// 3. Dans Start(ctx), gérer `case NewTick:` -> appeler UpdateParkingState() puis `msg.Wg.Done()`.
+// ============================================================================
+
 package agt
 
 import (
@@ -14,6 +39,17 @@ const (
 	VehicleUnplugged VehicleState = iota //pas pluggé à une borne
 	VehiclePlugged                       // pluggé à une borne
 )
+
+type vehicleAction int
+
+const (
+	actionNull vehicleAction = iota
+	actionPlug
+	actionUnplug
+	actionRequestPower
+)
+
+
 
 type Vehicle struct {
 	ID int
@@ -36,35 +72,20 @@ type Vehicle struct {
 	//Etat spatial sur parking
 	State             VehicleState
 	AssignedChargerID int
+	env 			  ParkingEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
 
 	//chanel pour recevoir
 	Cin chan Message
 
 	//memoire pour lier les differentes etapes percept->delib->act
 	lastMessage    Message
+	perceivedTick int
+	nextAction	vehicleAction
 	requestedPower float64
 }
 
-// lance routine autonome de l'agent vehcile
-func (v *Vehicle) Start(ctx context.Context) {
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return // fin de la simu
-			case msg := <-v.Cin:
-				if msg.Type == ProposePrice {
-					v.Percept(msg)
-					v.Deliberate()
-					v.Act()
-				}
-			}
-		}
-	}()
-}
-
 // Créer un nouveau vehicule et renvoyer son adresse memoire
-func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arrTick, depTick int, alpha, beta, gamma float64) *Vehicle {
+func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arrTick, depTick int, alpha, beta, gamma float64, env ParkingEnv) *Vehicle {
 	return &Vehicle{
 
 		ID:                 id,
@@ -79,8 +100,25 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		gamma:              gamma,
 		State:              VehicleUnplugged,
 		AssignedChargerID:  -1,
+		env: 			  	env,
 		Cin:                make(chan Message),
 	}
+}
+
+// lance routine autonome de l'agent vehcile
+func (v *Vehicle) Start(ctx context.Context) {
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return // fin de la simu
+			case msg := <-v.Cin:
+				v.Percept(msg)
+				v.Deliberate()
+				v.Act()
+			}
+		}
+	}()
 }
 
 //Percept -> Deliberate -> Act
@@ -88,21 +126,75 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 // Percept
 func (v *Vehicle) Percept(msg Message) {
 	v.lastMessage = msg
+	if msg.Type == NewTick && v.env != nil {
+		v.perceivedTick = v.env.CurrentTick()
+	}
 }
 
 // Deliberate
 func (v *Vehicle) Deliberate() {
-	v.requestedPower = v.ComputeRequestedPower(v.lastMessage.Tick, v.lastMessage.Value)
+	switch v.lastMessage.Type {
+	case NewTick:
+		neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
+
+		if v.State == VehiclePlugged && (v.perceivedTick >= v.DepartTick || neededKWh <= 0.01) {
+			v.nextAction = actionUnplug
+		} else if v.State == VehicleUnplugged && v.perceivedTick >= v.ArrivalTick && v.perceivedTick < v.DepartTick && neededKWh > 0.01 {
+			v.nextAction = actionPlug
+		} else {
+			v.nextAction = actionNull
+		}
+	
+	case ProposePrice:
+		v.requestedPower = v.ComputeRequestedPower(v.perceivedTick, v.lastMessage.Value)
+		v.nextAction = actionRequestPower
+	}
 }
 
 // Act
 func (v *Vehicle) Act() {
-	if v.lastMessage.Reply != nil {
-		v.lastMessage.Reply <- Message{
-			From: v.ID,
-			Type: PowerRequest,
-			Tick: v.lastMessage.Tick,
-			Value:v.requestedPower,
+	switch v.nextAction {
+	
+	case actionPlug:
+
+		if v.env != nil {
+			chargerID, trulyPlugged := v.env.TryPlug(v.ID)
+
+			//On n'est pas sur que le vehicule ait pu se brancher. On le vérifie et si c'est good on met à jour l'état du vehicule
+			if trulyPlugged {
+				v.State = VehiclePlugged
+				v.AssignedChargerID = chargerID
+			}
+		}
+		
+		if v.lastMessage.Wg != nil {
+			v.lastMessage.Wg.Done()
+		}
+	
+	case actionUnplug:
+		if v.env != nil {
+			v.env.Unplug(v.ID, v.AssignedChargerID)
+		}
+
+		v.State = VehicleUnplugged
+		v.AssignedChargerID = -1
+		if v.lastMessage.Wg != nil {
+			v.lastMessage.Wg.Done()
+		}
+	
+	case actionNull:
+		if v.lastMessage.Wg != nil {
+			v.lastMessage.Wg.Done()
+		}
+
+
+	case actionRequestPower:
+		if v.lastMessage.Reply != nil {
+			v.lastMessage.Reply <- Message{
+				From: v.ID,
+				Type: PowerRequest,
+				Value:v.requestedPower,
+			}
 		}
 	}
 }
