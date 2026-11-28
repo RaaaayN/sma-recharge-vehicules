@@ -1,4 +1,5 @@
 // Partage équitable avec redistribution du surplus
+// il est recalculé à chaque tick
 package strategies
 
 import "math"
