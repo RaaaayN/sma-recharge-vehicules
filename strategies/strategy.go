@@ -9,6 +9,7 @@ type EVState struct {
 	DepartureTick int     // tick de départ annoncé par l'usager
 	EnergyNeedKWh float64 // énergie qui manque pour atteindre l'objectif de charge
 	MaxPowerKW    float64 // puissance max acceptée : min(borne, chargeur, batterie)
+	SoC           float64 // State of Charge
 }
 
 // associe à chaque véhicule la puissance qui lui est attribuée
