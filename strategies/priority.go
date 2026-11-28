@@ -1,7 +1,7 @@
 // Implémentation de toutes les stratégies qui utilisent un ordre de priorité : FCFS (1er arrivé 1er servi), EDF (départ le plus proche en priorité), LLF (laxité minimale en priorité) et batterie la plus faible d'abord
 // on donne au premier véhicule le maximum possible on passe au suivant avec la puissance restante, etc, jusqu'à épuisement de la puissance dispo
 
-// TO DO : mettre en place minimum de 1,4 kWh qui permet d'éviter la famine
+// TO DO : mettre en place minimum de 1,4 kW qui permet d'éviter la famine
 package strategies
 
 import (
