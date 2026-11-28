@@ -69,9 +69,9 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 
 		ID:                 id,
 		BatteryCapacity:    batCapKWh,
-		MaxPowerAcceptedKW: maxPowAccKW,
-		CurrentSoC:         curSoc,
-		TargetSoC:          targetSoc,
+		MaxPowerAcceptedKW: maxPowerAccKW,
+		CurrentSoC:         curSoC,
+		TargetSoC:          targetSoC,
 		ArrivalTick:        arrTick,
 		DepartTick:         depTick,
 		alpha:              alpha,
@@ -99,10 +99,10 @@ func (v *Vehicle) Deliberate() {
 func (v *Vehicle) Act() {
 	if v.lastMessage.Reply != nil {
 		v.lastMessage.Reply <- Message{
-			From:  v.ID,
-			Type:  PowerRequest,
-			Tick:  v.lastMessage.Tick,
-			Value: v.requestedPower,
+			From: v.ID,
+			Type: PowerRequest,
+			Tick: v.lastMessage.Tick,
+			Value:v.requestedPower,
 		}
 	}
 }
