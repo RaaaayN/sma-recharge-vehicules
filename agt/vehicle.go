@@ -144,13 +144,17 @@ func (v *Vehicle) ComputeRequestedPower(currentTick int, displayedPrice float64)
 	wtpMax := v.ComputeWTPMax(currentTick)
 	wtpFull := v.ComputeWTPFull(currentTick)
 
+	if wtpMax <= 0.0 || displayedPrice >= wtpMax {
+		return 0.0
+	}
+
 	if displayedPrice <= wtpFull {
 		return math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW)
 	}
 
 	requestedPower := math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW*(wtpMax-displayedPrice)/(wtpMax-wtpFull))
 
-	if displayedPrice >= wtpMax || requestedPower < config.MinChargerPowerKW {
+	if requestedPower < config.MinChargerPowerKW {
 		return 0.0
 	}
 
