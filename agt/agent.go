@@ -1,24 +1,27 @@
 // ============================================================================
 // FICHIER : agt/agent.go
-// RÔLE : Définit les interfaces et le protocole de communication du package agt.
-// IMPORTS : Uniquement "context" et "sync" (JAMAIS "sma/env" -> évite le cycle d'import).
+// RÔLE : Définit le contrat commun des agents autonomes (Agent) et le protocole
+//        de communication asynchrone par messages du package agt.
+// IMPORTS : Uniquement "context" et "sync" (JAMAIS "sma/env" -> évite tout cycle
+//           d'import ; chaque agent définit sa propre interface d'accès à E).
 // ============================================================================
 //
-// CE QU'IL FAUT CODER ICI :
+// CE QUI EST CODÉ ICI :
 // 1. Interface Agent :
 //    - Start(ctx context.Context) : lance la goroutine autonome de l'agent.
 //
-// 2. Interface ParkingEnv (le "filtre" de perception/action du véhicule sur E) :
-//    - CurrentTick() int                               : lire l'heure actuelle
-//    - TryPlug(vehicleID int) (chargerID int, ok bool) : tenter de prendre une borne libre
-//    - Unplug(vehicleID int, chargerID int)            : libérer sa borne
-//    (Note : *env.Environment implémentera ces 3 méthodes automatiquement en Go)
-//
-// 3. Protocole de messages (MessageType & struct Message) :
-//    - NewTick      : SimulationMA -> Vehicle (nouveau pas de temps, porte Wg *sync.WaitGroup)
-//    - ProposePrice : ParkingManager -> Vehicle (prix candidat, porte Reply chan<- Message)
+// 2. Enum MessageType (les signaux échangés sur les channels) :
+//    - ProposePrice : ParkingManager -> Vehicle (prix candidat en €/kWh HT)
 //    - PowerRequest : Vehicle -> ParkingManager (puissance demandée en kW)
+//    - NewTick      : SimulationMA -> Vehicle (nouveau pas de temps)
+//    - StartMarket  : SimulationMA -> ParkingManager (top départ des enchères)
+//
+// 3. Struct Message :
+//    - Type, From, Value (prix ou puissance en kW)
+//    - Reply chan<- Message : canal retour en écriture seule (confidentialité)
+//    - Wg *sync.WaitGroup   : barrière de synchronisation avec SimulationMA
 // ============================================================================
+
 
 package agt
 
@@ -32,12 +35,6 @@ type Agent interface {
 	Start(ctx context.Context)
 }
 
-type ParkingEnv interface {
-	CurrentTick() int
-	TryPlug(vehicleID int) (chargerID int, ok bool)
-	Unplug(vehicleID int, chargerID int)
-}
-
 // Ici on définit le type de messages qui vont être échangés entre le manager et les vehicles.
 
 type MessageType int
@@ -46,6 +43,7 @@ const (
 	ProposePrice MessageType = iota //ParkingManager --> Vehicle
 	PowerRequest                    // Vehicle --> ParkingManager
 	NewTick							// SimulationMA --> Vehicle
+	StartMarket						// SimulationMA --> ParkingManager
 )
 
 type Message struct {

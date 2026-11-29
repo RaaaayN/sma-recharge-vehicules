@@ -12,8 +12,9 @@ const (
 
 const(
 	MaxSitePowerKW = 60 //Myriam je crois que tu avais dit 60 ?
+	PriceStep = 0.005 //pas de prix pour le tâtonnement walrasien
+	MaxPriceMarket    = 0.65 //Prix maximum autorisé pour le marché --> Benoit
 )
-
 // Faire une fonction pour calculer le prix de base du marché --> avec les resultat de l'état de l'art Benoit
 
 func ComputeBasePrice(tick int) float64 {

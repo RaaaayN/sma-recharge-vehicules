@@ -1,27 +1,41 @@
 // ============================================================================
 // FICHIER : agt/vehicle.go
 // RÔLE : Agent autonome représentant un Véhicule Électrique et son conducteur.
-//        Chaque véhicule tourne dans sa propre goroutine (Start).
+//        Tourne dans sa propre goroutine (Start) selon le cycle :
+//        Percept -> Deliberate -> Act.
 // IMPORTS : "context", "math", "sma/config".
 // ============================================================================
 //
-// CE QUI EST DÉJÀ CODÉ :
-// - Struct Vehicle (batterie, ArrivalTick/DepartTick, alpha/beta/gamma, State, Cin).
-// - Modèle décisionnel économique :
-//   * computeMu(tick)          : indice d'urgence temporelle
-//   * ComputeWTPMax(tick)      : prix plafond au-delà duquel il coupe (0 kW)
-//   * ComputeWTPFull(tick)     : prix plancher en dessous duquel il charge à fond
-//   * ComputeRequestedPower()  : courbe dégressive linéaire + plancher 1.4 kW
+// CE QUI EST CODÉ ICI :
+// 1. Interface VehicleEnv (accès restreint à l'environnement E, zéro triche) :
+//    - CurrentTick() int                               : lire l'heure actuelle
+//    - TryPlug(vehicleID int) (chargerID int, ok bool) : tenter de prendre une borne libre
+//    - Unplug(vehicleID int, chargerID int)            : libérer sa borne
 //
-// CE QU'IL RESTE À AJOUTER (4 petites lignes pour l'autonomie spatiale) :
-// 1. Ajouter le champ privé `env ParkingEnv` dans struct Vehicle et NewVehicle(...).
-// 2. Ajouter la méthode `UpdateParkingState()` :
-//    - Percept : lit `tick := v.env.CurrentTick()`
-//    - Deliberate & Act :
-//      * Si Unplugged et tick >= ArrivalTick et tick < DepartTick et pas plein -> v.env.TryPlug(v.ID)
-//      * Si Plugged et (tick >= DepartTick ou batterie pleine) -> v.env.Unplug(v.ID, v.AssignedChargerID)
-// 3. Dans Start(ctx), gérer `case NewTick:` -> appeler UpdateParkingState() puis `msg.Wg.Done()`.
+// 2. États et actions internes :
+//    - VehicleState  : VehicleUnplugged / VehiclePlugged
+//    - vehicleAction : actionNull, actionPlug, actionUnplug, actionRequestPower
+//
+// 3. Struct Vehicle & constructeur NewVehicle(...) :
+//    - Batterie (BatteryCapacity, MaxPowerAcceptedKW, CurrentSoC, TargetSoC)
+//    - Créneau de stationnement (ArrivalTick, DepartTick)
+//    - Profil comportemental privé (alpha, beta, gamma)
+//    - État spatial (State, AssignedChargerID), interface env et canal Cin
+//
+// 4. Boucle autonome Start(ctx) & cycle Percept -> Deliberate -> Act :
+//    - Réception de NewTick      : lit le tick dans env, décide de se brancher
+//      (TryPlug) ou de se débrancher (Unplug) si départ/batterie pleine, puis Wg.Done().
+//    - Réception de ProposePrice : calcule la puissance souhaitée au prix proposé
+//      et renvoie PowerRequest sur msg.Reply.
+//
+// 5. Modèle économique et modulation de puissance (norme IEC 61851) :
+//    - computeMu(currentTick)      : indice d'urgence temporelle
+//    - ComputeWTPMax(currentTick)  : prix plafond au-delà duquel il coupe (0 kW)
+//    - ComputeWTPFull(currentTick) : prix plancher en dessous duquel il charge à fond
+//    - ComputeRequestedPower(...)  : courbe linéaire dégressive entre WTPFull et
+//      WTPMax, avec coupure sous le plancher MinChargerPowerKW (1,4 kW).
 // ============================================================================
+
 
 package agt
 
@@ -30,6 +44,12 @@ import (
 	"math"
 	"sma/config"
 )
+
+type VehicleEnv interface {
+	CurrentTick() int
+	TryPlug(vehicleID int) (chargerID int, ok bool)
+	Unplug(vehicleID int, chargerID int)
+}
 
 //Définition de l'etat du vehicule (branché/débranché)
 
@@ -48,8 +68,6 @@ const (
 	actionUnplug
 	actionRequestPower
 )
-
-
 
 type Vehicle struct {
 	ID int
@@ -72,7 +90,7 @@ type Vehicle struct {
 	//Etat spatial sur parking
 	State             VehicleState
 	AssignedChargerID int
-	env 			  ParkingEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
+	env 			  VehicleEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
 
 	//chanel pour recevoir
 	Cin chan Message
@@ -85,7 +103,7 @@ type Vehicle struct {
 }
 
 // Créer un nouveau vehicule et renvoyer son adresse memoire
-func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arrTick, depTick int, alpha, beta, gamma float64, env ParkingEnv) *Vehicle {
+func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arrTick, depTick int, alpha, beta, gamma float64, env VehicleEnv) *Vehicle {
 	return &Vehicle{
 
 		ID:                 id,

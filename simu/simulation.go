@@ -1,28 +1,39 @@
 // ============================================================================
-// FICHIER : cmd/simulation/simu.go
-// RÔLE : Moteur de simulation (SimulationMA du cours IA04).
-//        Ne prend aucune décision à la place des agents : joue uniquement le rôle
-//        de métronome temporel et d'enregistreur des métriques (KPIs / CSV).
-// IMPORTS : "context", "sync", "math/rand/v2", "sma/agt", "sma/env", "sma/config".
+// FICHIER : cmd/simu/simulation.go
+// RÔLE : Moteur de simulation (SimulationMA du cours IA04, modèle de Ferber
+//        <E, O, A, R>). Ne prend aucune décision à la place des agents : joue
+//        uniquement le rôle de métronome temporel et d'enregistreur des métriques.
+// IMPORTS : "context", "math/rand/v2", "sync", "sma/agt", "sma/config", "sma/env".
 // ============================================================================
 //
-// CE QU'IL FAUT CODER ICI :
-// 1. Struct SimulationMA :
-//    - env     *env.Environment
-//    - manager *agt.ParkingManager
-//    - agts    []*agt.Vehicle
+// CE QUI EST CODÉ ICI :
+// 1. Struct SimulationMA & constructeur NewSimulationMA(...) :
+//    - Rassemble l'environnement (env *env.Environment), les agents actifs
+//      (manager *agt.ParkingManager et agts []*agt.Vehicle) et les objets
+//      passifs (objects []env.Charger).
 //
 // 2. Méthode Run(ctx context.Context) :
-//    - Démarre toutes les goroutines agents une seule fois : `for _, v := range simu.agts { v.Start(ctx) }`
-//    - Boucle sur les 144 ticks de la journée (`for tick := 0; tick < 144; tick++`) :
-//      * PHASE 1 (Horloge) : simu.env.SetTick(tick)
-//      * PHASE 2 (Autonomie spatiale) : mélange l'ordre d'envoi (rand.Shuffle),
-//        crée un sync.WaitGroup, envoie `NewTick` à tous les véhicules et fait `wg.Wait()`.
-//      * PHASE 3 (Marché) : récupère les véhicules branchés et appelle
-//        `price, allocs := simu.manager.Negotiate(ctx, tick, basePrice, plugged)`
-//      * PHASE 4 (Physique & Logs) : appelle `simu.env.ApplyPhysics(allocs)` et enregistre
-//        les résultats du tick (prix, puissance totale, recettes, coûts, pénalités).
+//    - Démarre toutes les goroutines agents une seule fois (manager.Start et v.Start).
+//    - Boucle sur les 144 ticks de la journée en 5 phases :
+//      * PHASE 1 (Horloge)             : sim.env.SetTick(tick)
+//      * PHASE 2 (Autonomie spatiale)  : sim.SendNewTickToVehicles(ctx)
+//      * PHASE 3 (Marché décentralisé) : sim.LaunchMarket(ctx)
+//      * PHASE 4 (Physique)            : sim.env.ApplyPhysics(sim.manager.PowerPerVehicle)
+//      * PHASE 5 (Archivage)           : sim.log(...)
+//
+// 3. SendNewTickToVehicles(ctx) :
+//    - Mélange aléatoirement l'ordre des véhicules (rand.Shuffle, anti-biais d'ordre)
+//      et envoie NewTick dans chaque v.Cin avec un sync.WaitGroup.
+//
+// 4. LaunchMarket(ctx) :
+//    - Envoie le signal StartMarket dans manager.Cin et attend la convergence du
+//      tâtonnement walrasien via un sync.WaitGroup.
+//
+// 5. log(...) :
+//    - Enregistre les métriques du tick dans l'environnement (ArchiveTick).
+//    (Optionnel : ajouter une méthode privée print() pour l'affichage terminal).
 // ============================================================================
+
 
 package simu
 
@@ -53,6 +64,7 @@ func NewSimulationMA(e *env.Environment, pm *agt.ParkingManager, vehicles []*agt
 }
 
 func (sim *SimulationMA) Run(ctx context.Context) {
+	sim.manager.Start(ctx)
 	for _, v := range sim.agts {
 		v.Start(ctx)
 	}
@@ -65,16 +77,13 @@ func (sim *SimulationMA) Run(ctx context.Context) {
 		sim.SendNewTickToVehicles(ctx)
 
 		//3 Appeler le manageeeeeer pour lancer la négoce
-		pluggedVehicles := sim.env.GetPluggedVehicles()
-		basePrice := config.ComputeBasePrice(tick)
-		price, powerGivenPerVehicle := sim.manager.Negotiate(ctx, basePrice, pluggedVehicles) //powerGivenPerVehicle est une map[vehicleID]powerKW
+		sim.LaunchMarket(ctx) //powerGivenPerVehicle est une map[vehicleID]powerKW
 
 		//4 Applique la recharge
-		totalPowerKW := sim.env.ApplyPhysics(powerGivenPerVehicle)
+		totalPowerKW := sim.env.ApplyPhysics(sim.manager.PowerPerVehicle)
 
 		//5 save
-		sim.log(tick, price, totalPowerKW, len(pluggedVehicles))
-
+		sim.log(tick, sim.manager.FinalPrice, totalPowerKW, len(sim.manager.PowerPerVehicle))
 	}
 }
 
@@ -103,6 +112,27 @@ func (sim *SimulationMA) SendNewTickToVehicles(ctx context.Context) {
 		case v.Cin <- msg:
 		}
 
+	}
+
+	wg.Wait()
+
+}
+
+func (sim *SimulationMA) LaunchMarket(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+
+	msg := agt.Message{
+		Type: agt.StartMarket,
+		From: -1,
+		Wg : &wg,
+	}
+
+	select {
+	case <-ctx.Done():
+		wg.Done()
+		return
+	case sim.manager.Cin <- msg:
 	}
 
 	wg.Wait()
