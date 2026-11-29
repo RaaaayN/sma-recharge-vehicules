@@ -26,18 +26,21 @@
 
 package simu
 
-import(
-	"sma/env"
-	"sma/agt"
+import (
 	"context"
+	"math/rand/v2"
+	"sma/agt"
+	"sma/config"
+	"sma/env"
+	"sync"
 )
 
-//J'ai repris le modèle de Ferber - CM3 SMA (sachant que A <= O <= E) <= c'est pour dire inclu ou égal (j'ai pas trouvé le symbole)
+// J'ai repris le modèle de Ferber - CM3 SMA (sachant que A <= O <= E) <= c'est pour dire inclu ou égal (j'ai pas trouvé le symbole)
 type SimulationMA struct {
-	env     *env.Environment 	//E
+	env     *env.Environment    //E
 	manager *agt.ParkingManager //A
 	agts    []*agt.Vehicle      //A
-	objects []env.Charger		//O       
+	objects []env.Charger       //O
 }
 
 func NewSimulationMA(e *env.Environment, pm *agt.ParkingManager, vehicles []*agt.Vehicle, chargers []env.Charger) *SimulationMA {
@@ -49,23 +52,65 @@ func NewSimulationMA(e *env.Environment, pm *agt.ParkingManager, vehicles []*agt
 	}
 }
 
-func (simu *SimulationMA) Run(ctx context.Context) {
-	for _, v := range simu.agts {
+func (sim *SimulationMA) Run(ctx context.Context) {
+	for _, v := range sim.agts {
 		v.Start(ctx)
 	}
 
-	for tick := 0; tick < 24*60/config.TickMinutes; tick++ {
+	for tick := 0; tick < int(24*60/config.TickMinutes); tick++ {
 		//1 avancer l'horloge de la simu
 		sim.env.SetTick(tick)
 
 		//2 envoyer le message NewTick à tous les véhicules (shuffle => ordre aléatoire : slide 25 CM3 SMA ;) )
-		sim.SendNewTickToVehicles(ctx, tick)
+		sim.SendNewTickToVehicles(ctx)
 
-		//3 Appeler le manageeeeeer pour lancer la négoce 
+		//3 Appeler le manageeeeeer pour lancer la négoce
 		pluggedVehicles := sim.env.GetPluggedVehicles()
-		
+		basePrice := config.ComputeBasePrice(tick)
+		price, powerGivenPerVehicle := sim.manager.Negotiate(ctx, basePrice, pluggedVehicles) //powerGivenPerVehicle est une map[vehicleID]powerKW
 
-		//4 Applique la recharge 
+		//4 Applique la recharge
+		totalPowerKW := sim.env.ApplyPhysics(powerGivenPerVehicle)
+
+		//5 save
+		sim.log(tick, price, totalPowerKW, len(pluggedVehicles))
+
+	}
+}
+
+func (sim *SimulationMA) SendNewTickToVehicles(ctx context.Context) {
+	shuffled := make([]*agt.Vehicle, len(sim.agts))
+	copy(shuffled, sim.agts)
+	rand.Shuffle(len(shuffled), func(i, j int) {
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	})
+
+	var wg sync.WaitGroup
+
+	for _, v := range shuffled {
+
+		wg.Add(1)
+		msg := agt.Message{
+			Type: agt.NewTick,
+			From: -1,
+			Wg:   &wg,
+		}
+
+		select {
+		case <-ctx.Done():
+			wg.Done()
+			return
+		case v.Cin <- msg:
+		}
+
+	}
+
+	wg.Wait()
 
 }
 
+func (sim *SimulationMA) log(tick int, price float64, totalPowerKW float64, nPlugged int) {
+	sim.env.ArchiveTick(tick, price, totalPowerKW, nPlugged)
+}
+
+//il reste à faire une methode print si on veut

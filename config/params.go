@@ -14,7 +14,12 @@ const(
 	MaxSitePowerKW = 60 //Myriam je crois que tu avais dit 60 ?
 )
 
-// Faire une fonction pour calculer le prix de base du marché --> avec les resultat de l'état de l'art Benoit 
+// Faire une fonction pour calculer le prix de base du marché --> avec les resultat de l'état de l'art Benoit
+
+func ComputeBasePrice(tick int) float64 {
+	//calculer le prix de base du marché en €/kWh selon l'eq de l'état de l'art --> Benoit
+	return 0.2 
+}
 
 //Cste pour simulation.go
 const(
