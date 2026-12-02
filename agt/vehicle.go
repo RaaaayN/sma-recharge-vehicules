@@ -176,10 +176,10 @@ func (v *Vehicle) Act() {
 	case actionPlug:
 
 		if v.env != nil {
-			chargerID, trulyPlugged := v.env.TryPlug(v.ID)
+			chargerID, plugged := v.env.TryPlug(v.ID)
 
 			//On n'est pas sur que le vehicule ait pu se brancher. On le vérifie et si c'est good on met à jour l'état du vehicule
-			if trulyPlugged {
+			if plugged {
 				v.State = VehiclePlugged
 				v.AssignedChargerID = chargerID
 			}
