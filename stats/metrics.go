@@ -2,7 +2,9 @@ package stats
 
 import (
 	"math"
-	"sma/config")
+	"slices"
+	"sma/config"
+)
 
 type Departure struct {
 	ReceivedKWh, MinKWh, TargetKWh float64
@@ -20,19 +22,13 @@ type Summary struct {
 	Jain         float64
 }
 
-
-
 func MinEnergy(distanceKm, kWhPerKm, reserveKWh float64) float64 {
 	return distanceKm*kWhPerKm + reserveKWh
 }
 
-
-
-
 func borner(x float64) float64 {
 	return math.Max(0, math.Min(1, x))
 }
-
 
 func EnergyScore(received, min, target float64) float64 {
 	if received < min {
@@ -43,9 +39,6 @@ func EnergyScore(received, min, target float64) float64 {
 	}
 	return 0.5 + 0.5*borner((received-min)/(target-min))
 }
-
-
-
 
 func WaitPenalty(waitTicks, stayTicks int) float64 {
 	if stayTicks <= 0 {
@@ -65,17 +58,12 @@ func CostPenalty(paid, budget float64) float64 {
 	return borner((paid - budget) / budget)
 }
 
-
-
 func DepartPenalty(shiftTicks int) float64 {
 	ticksPerHour := 60.0 / config.TickMinutes
 	return borner(float64(shiftTicks) / ticksPerHour)
 }
 
-
-
-
-// SCORE: la somme pondérée 
+// SCORE: la somme pondérée
 func Score(d Departure) float64 {
 	// la cible est relevée si le trajet demande plus
 	target := math.Max(d.TargetKWh, d.MinKWh)
@@ -84,4 +72,61 @@ func Score(d Departure) float64 {
 		d.WCost*CostPenalty(d.Paid, d.Budget) -
 		d.WDepart*DepartPenalty(d.DepartShiftTicks)
 	return math.Max(0, s)
+}
+
+// ça c'est la fonction qui calcule les statistiques globales sur tous les départs, pour l'export CSV
+func Summarize(ds []Departure) Summary {
+	// aucun départ : rien à mesurer, et on évite de diviser par zéro
+	if len(ds) == 0 {
+		return Summary{}
+	}
+
+	var reached, critical float64
+	var sumScore float64
+	var sommeX, sommeX2 float64           // somme et somme des carrés pour l'indice de Jain
+	scores := make([]float64, 0, len(ds)) // tous les scores, pour le 10e centile
+
+	for _, d := range ds {
+		// la cible est relevée si le trajet demande plus
+		target := math.Max(d.TargetKWh, d.MinKWh)
+
+		// est ce que l'on a atteint l'objectif
+		if d.ReceivedKWh >= target {
+			reached++
+		}
+
+		// est ce que l'on a atteint le minimum requis
+		if d.ReceivedKWh < d.MinKWh {
+			critical++
+		}
+
+		s := Score(d)
+		scores = append(scores, s)
+		sumScore += s
+
+		x := 1.0
+		if target > 0 {
+			x = d.ReceivedKWh / target
+		}
+		sommeX += x
+		sommeX2 += x * x
+	}
+
+	n := float64(len(ds))
+
+	// tri croissant : les plus mal servis sont au début
+	slices.Sort(scores)
+
+	jain := 1.0 // tout le monde à zéro : égalité parfaite
+	if sommeX2 > 0 {
+		jain = sommeX * sommeX / (n * sommeX2)
+	}
+
+	return Summary{
+		TargetRate:   reached / n,
+		CriticalRate: critical / n,
+		MeanScore:    sumScore / n,
+		P10Score:     scores[len(scores)/10], // score à 10 % de la liste triée
+		Jain:         jain,
+	}
 }
