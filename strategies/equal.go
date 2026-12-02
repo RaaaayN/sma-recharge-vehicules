@@ -1,7 +1,7 @@
 // Partage équitable avec redistribution du surplus
 // il est recalculé à chaque tick
 
-// ici, on a pas besoin de mettre le minimum des bornes à 1,4 kW car dans tous les cas avec 32 kW pour 15 bornes au plus, chaque véhicule reçoit au moins 32 / 15 ≈ 2,1 kW, donc toujours plus que le minimum d'une borne
+// ici, on a PAS besoin de mettre le minimum des bornes à 1,4 kW car dans tous les cas avec 32 kW pour 15 bornes au plus, chaque véhicule reçoit au moins 32 / 15 ≈ 2,1 kW, donc toujours plus que le minimum d'une borne
 package strategies
 
 import "math"

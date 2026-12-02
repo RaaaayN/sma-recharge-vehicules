@@ -1,5 +1,5 @@
 // Le package battery modélise la charge d'une batterie de véhicule électrique
-// TO DO plus tard : pour l'instant on ne travaille qu'avec des charges en AC où la puissance reçue ets limitée par le chergeur du véhicule
+// TO DO plus tard : pour l'instant on ne travaille qu'avec des charges en AC où la puissance reçue ets limitée par le chargeur du véhicule
 
 // modèle Linear2Stage du simulateur ACN-Sim
 //  - tant que la batterie est sous un seuil (80 %), elle accepte toute la puissance que permet le chargeur du véhicule

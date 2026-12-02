@@ -33,7 +33,7 @@ func TestMaxAcceptedPowerKW(t *testing.T) {
 	}
 }
 
-// on utilise des tests chiffrés qui vérifient que la puissance reçue est bien le minimum des différentes limites.
+// on utilise des tests chiffrés qui vérifient que la puissance reçue est bien le minimum des différentes limites
 func TestReceivedPowerKW(t *testing.T) {
 	// cas où le coordinateur ne donne que 2 kW : c'est lui qui limite
 	if p := ReceivedPowerKW(2, 7.4, 7.4, 0.5, 20, dt); !almostEqual(p, 2) {
@@ -59,7 +59,7 @@ func TestUpdateSoC(t *testing.T) {
 	if soc := UpdateSoC(0.5, 6, dt, 60); !almostEqual(soc, 0.5+1.0/60) {
 		t.Errorf("attendu %.4f, obtenu %.4f", 0.5+1.0/60, soc)
 	}
-	// le SoC ne dépasse jamais 100 %.
+	// le SoC ne dépasse jamais 100 %
 	if soc := UpdateSoC(0.99, 50, dt, 10); soc != 1 {
 		t.Errorf("le SoC devrait plafonner à 1, obtenu %.4f", soc)
 	}
