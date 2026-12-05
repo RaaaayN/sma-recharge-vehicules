@@ -3,7 +3,7 @@
 // RÔLE : Agent autonome représentant un Véhicule Électrique et son conducteur.
 //        Tourne dans sa propre goroutine (Start) selon le cycle :
 //        Percept -> Deliberate -> Act.
-// IMPORTS : "context", "math", "sma/config".
+// IMPORTS : "context", "math", "sma/config", "sma/strategies".
 // ============================================================================
 //
 // CE QUI EST CODÉ ICI :
@@ -36,13 +36,13 @@
 //      WTPMax, avec coupure sous le plancher MinChargerPowerKW (1,4 kW).
 // ============================================================================
 
-
 package agt
 
 import (
 	"context"
 	"math"
 	"sma/config"
+	"sma/strategies"
 )
 
 type VehicleEnv interface {
@@ -90,15 +90,15 @@ type Vehicle struct {
 	//Etat spatial sur parking
 	State             VehicleState
 	AssignedChargerID int
-	env 			  VehicleEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
+	env               VehicleEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
 
 	//chanel pour recevoir
 	Cin chan Message
 
 	//memoire pour lier les differentes etapes percept->delib->act
 	lastMessage    Message
-	perceivedTick int
-	nextAction	vehicleAction
+	perceivedTick  int
+	nextAction     vehicleAction
 	requestedPower float64
 }
 
@@ -118,7 +118,7 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		gamma:              gamma,
 		State:              VehicleUnplugged,
 		AssignedChargerID:  -1,
-		env: 			  	env,
+		env:                env,
 		Cin:                make(chan Message),
 	}
 }
@@ -162,7 +162,7 @@ func (v *Vehicle) Deliberate() {
 		} else {
 			v.nextAction = actionNull
 		}
-	
+
 	case ProposePrice:
 		v.requestedPower = v.ComputeRequestedPower(v.perceivedTick, v.lastMessage.Value)
 		v.nextAction = actionRequestPower
@@ -172,7 +172,7 @@ func (v *Vehicle) Deliberate() {
 // Act
 func (v *Vehicle) Act() {
 	switch v.nextAction {
-	
+
 	case actionPlug:
 
 		if v.env != nil {
@@ -184,11 +184,11 @@ func (v *Vehicle) Act() {
 				v.AssignedChargerID = chargerID
 			}
 		}
-		
+
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
-	
+
 	case actionUnplug:
 		if v.env != nil {
 			v.env.Unplug(v.ID, v.AssignedChargerID)
@@ -199,19 +199,19 @@ func (v *Vehicle) Act() {
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
-	
+
 	case actionNull:
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
 
-
 	case actionRequestPower:
 		if v.lastMessage.Reply != nil {
 			v.lastMessage.Reply <- Message{
-				From: v.ID,
-				Type: PowerRequest,
-				Value:v.requestedPower,
+				From:  v.ID,
+				Type:  PowerRequest,
+				Value: v.requestedPower,
+				EV:    strategies.EVState{MaxPowerKW: v.requestedPower},
 			}
 		}
 	}
