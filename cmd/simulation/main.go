@@ -71,7 +71,7 @@ func main() {
 	sim.Run(ctx)
 
 	// affichage des résultats de la simulation
-	fmt.Printf("Politique : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), config.MaxSitePowerKW, config.NbChargers, config.NbVehicles)
+	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), config.MaxSitePowerKW, config.NbChargers, config.NbVehicles)
 	fmt.Println("Heure  Prix (€/kWh)  Puissance (kW)  Branchés")
 
 	tickHours := float64(config.TickMinutes) / 60.0
