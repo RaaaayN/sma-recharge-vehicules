@@ -14,9 +14,13 @@
 //    (objets passifs de site.go), ags []*agt.Vehicle et history []ArchivedTick.
 // 3. GetBasePrice() float64 : calcule le tarif plancher à l'heure courante
 //    (protégé par RLock/RUnlock, implémente une partie de agt.ManagerEnv).
+// 4. ApplyCharge(powerPerVehicle map[int]float64) : applique la recharge des batteries sur un tick
+//    (protégé par Lock/Unlock, retourne la puissance totale délivrée).
+// 5. NewEnvironment(chargers []Charger) *Environment : constructeur d'environnement
+//     avec les bornes de recharge.
+// 6. History() []ArchivedTick : retourne une copie de l'historique des ticks
+//     archivés (protégé par RLock/RUnlock).
 // ============================================================================
-
-//On peut aussi faire une fonction pour exporter des métriques dans un fichier CSV.
 
 package env
 
