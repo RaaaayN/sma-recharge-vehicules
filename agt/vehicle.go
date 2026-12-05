@@ -234,8 +234,8 @@ func (v *Vehicle) computeMu(currentTick int) float64 {
 
 	neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
 
-	remainingTime := float64(v.DepartTick-currentTick) * (config.TickMinutes / 60) //en heure car kwh dans la formule de mu
-	if remainingTime <= 0 {                                                        //Eviter la division par 0
+	remainingTime := float64(v.DepartTick-currentTick) * (config.TickMinutes / 60.0) //en heure car kwh dans la formule de mu
+	if remainingTime <= 0 {                                                          //Eviter la division par 0
 		return 0.0
 	}
 
