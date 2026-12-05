@@ -48,7 +48,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
-	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal")
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
 	flag.Parse()
 
 	policy, err := choosePolicy(*policyName)
