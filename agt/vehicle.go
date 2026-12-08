@@ -84,6 +84,12 @@ type Vehicle struct {
 	CurrentSoC         float64 //% compris entre 0 et 1
 	TargetSoC          float64 //%
 
+	//pour brancher aux métriques
+	ArrivalSoC      float64 // SoC à l'arrivée (CurrentSoC change pendant la charge)
+	ReceivedKWh     float64 // énergie reçue depuis l'arrivée
+	PaidEur         float64 // montant payé
+	FirstChargeTick int     // -1 tant que le véhicule n'a jamais chargé
+
 	//arrivee et depart
 	ArrivalTick int
 	DepartTick  int
