@@ -3,7 +3,7 @@
 // RÔLE : Agent autonome représentant un Véhicule Électrique et son conducteur.
 //        Tourne dans sa propre goroutine (Start) selon le cycle :
 //        Percept -> Deliberate -> Act.
-// IMPORTS : "context", "math", "sma/config".
+// IMPORTS : "context", "math", "sma/config", "sma/strategies", "sma/battery".
 // ============================================================================
 //
 // CE QUI EST CODÉ ICI :
@@ -27,6 +27,10 @@
 //      (TryPlug) ou de se débrancher (Unplug) si départ/batterie pleine, puis Wg.Done().
 //    - Réception de ProposePrice : calcule la puissance souhaitée au prix proposé
 //      et renvoie PowerRequest sur msg.Reply.
+//    - Réception de ProposePrice : (mode marché) calcule la puissance souhaitée au prix
+//      proposé selon sa WTP et renvoie PowerRequest sur msg.Reply.
+//    - Réception de AskNeed      : (mode prix fixe) déclare son besoin via DeclareNeed()
+//      sans regarder sa WTP, et renvoie PowerRequest sur msg.Reply.
 //
 // 5. Modèle économique et modulation de puissance (norme IEC 61851) :
 //    - computeMu(currentTick)      : indice d'urgence temporelle
@@ -34,15 +38,17 @@
 //    - ComputeWTPFull(currentTick) : prix plancher en dessous duquel il charge à fond
 //    - ComputeRequestedPower(...)  : courbe linéaire dégressive entre WTPFull et
 //      WTPMax, avec coupure sous le plancher MinChargerPowerKW (1,4 kW).
+//    - DeclareNeed()               : fiche envoyée au manager en mode prix fixe (EVState)
 // ============================================================================
-
 
 package agt
 
 import (
 	"context"
 	"math"
+	"sma/battery"
 	"sma/config"
+	"sma/strategies"
 )
 
 type VehicleEnv interface {
@@ -90,16 +96,17 @@ type Vehicle struct {
 	//Etat spatial sur parking
 	State             VehicleState
 	AssignedChargerID int
-	env 			  VehicleEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
+	env               VehicleEnv //Pour percept --> et act sur l'environnement. On donne le minimum d'information que doit avoir l'agent vehicule
 
 	//chanel pour recevoir
 	Cin chan Message
 
-	//memoire pour lier les differentes etapes percept->delib->act
+	// mémoire pour lier les différentes étapes percept->delib->act
 	lastMessage    Message
-	perceivedTick int
-	nextAction	vehicleAction
+	perceivedTick  int
+	nextAction     vehicleAction
 	requestedPower float64
+	answer         strategies.EVState
 }
 
 // Créer un nouveau vehicule et renvoyer son adresse memoire
@@ -118,7 +125,7 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		gamma:              gamma,
 		State:              VehicleUnplugged,
 		AssignedChargerID:  -1,
-		env: 			  	env,
+		env:                env,
 		Cin:                make(chan Message),
 	}
 }
@@ -162,9 +169,14 @@ func (v *Vehicle) Deliberate() {
 		} else {
 			v.nextAction = actionNull
 		}
-	
+
 	case ProposePrice:
 		v.requestedPower = v.ComputeRequestedPower(v.perceivedTick, v.lastMessage.Value)
+		v.answer = strategies.EVState{MaxPowerKW: v.requestedPower}
+		v.nextAction = actionRequestPower
+
+	case AskNeed:
+		v.answer = v.DeclareNeed() // à prix fixe : la voiture déclare son besoin en puissance (sans regarder sa WTP)
 		v.nextAction = actionRequestPower
 	}
 }
@@ -172,7 +184,7 @@ func (v *Vehicle) Deliberate() {
 // Act
 func (v *Vehicle) Act() {
 	switch v.nextAction {
-	
+
 	case actionPlug:
 
 		if v.env != nil {
@@ -184,11 +196,11 @@ func (v *Vehicle) Act() {
 				v.AssignedChargerID = chargerID
 			}
 		}
-		
+
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
-	
+
 	case actionUnplug:
 		if v.env != nil {
 			v.env.Unplug(v.ID, v.AssignedChargerID)
@@ -199,19 +211,19 @@ func (v *Vehicle) Act() {
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
-	
+
 	case actionNull:
 		if v.lastMessage.Wg != nil {
 			v.lastMessage.Wg.Done()
 		}
 
-
 	case actionRequestPower:
 		if v.lastMessage.Reply != nil {
 			v.lastMessage.Reply <- Message{
-				From: v.ID,
-				Type: PowerRequest,
-				Value:v.requestedPower,
+				From:  v.ID,
+				Type:  PowerRequest,
+				Value: v.requestedPower,
+				EV:    v.answer,
 			}
 		}
 	}
@@ -222,8 +234,8 @@ func (v *Vehicle) computeMu(currentTick int) float64 {
 
 	neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
 
-	remainingTime := float64(v.DepartTick-currentTick) * (config.TickMinutes / 60) //en heure car kwh dans la formule de mu
-	if remainingTime <= 0 {                                                        //Eviter la division par 0
+	remainingTime := float64(v.DepartTick-currentTick) * (config.TickMinutes / 60.0) //en heure car kwh dans la formule de mu
+	if remainingTime <= 0 {                                                          //Eviter la division par 0
 		return 0.0
 	}
 
@@ -269,4 +281,22 @@ func (v *Vehicle) ComputeRequestedPower(currentTick int, displayedPrice float64)
 	}
 
 	return requestedPower
+}
+
+// renvoie le profil d'un véhicule à l'instant t (tick)
+// fait office de réponse à la question AskNeed, équivaut aux infos que l'utilisateur devrai saisir sur une borne dans la vraie vie
+func (v *Vehicle) DeclareNeed() strategies.EVState {
+	dtHours := float64(config.TickMinutes) / 60.0
+	need := math.Max(0, (v.TargetSoC-v.CurrentSoC)*v.BatteryCapacity)                     // objectif de charge
+	chargerKW := math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW)                 // puissance maximale que la borne peut délivrer
+	useful := math.Min(battery.MaxAcceptedPowerKW(v.CurrentSoC, chargerKW), need/dtHours) // puissance nécessaire pour finir la charge dans le temps restant
+
+	return strategies.EVState{
+		ID:            v.ID,
+		ArrivalTick:   v.ArrivalTick,
+		DepartureTick: v.DepartTick,
+		EnergyNeedKWh: need,
+		MaxPowerKW:    useful,
+		SoC:           v.CurrentSoC,
+	}
 }

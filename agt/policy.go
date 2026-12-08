@@ -1,0 +1,89 @@
+// ============================================================================
+// FICHIER : agt/policy.go
+// RÔLE : Définit les politiques de recharge interchangeables (design pattern Strategy).
+//        Le ParkingManager garde la mécanique (messages, goroutines) et délègue
+//        à la politique choisie : le prix de départ, la question posée aux voitures
+//        et la décision finale.
+// IMPORTS : "math", "sma/strategies".
+// ============================================================================
+//
+// CE QUI EST CODÉ ICI :
+// 1. Interface ChargingPolicy
+// 2. MarketPolicy     : tâtonnement walrasien (logique déplacée ici)
+// 3. FixedPricePolicy : prix fixe + une stratégie de répartition (FCFS, EDF, LLF...)
+// ============================================================================
+
+package agt
+
+import (
+	"math"
+	"sma/strategies"
+)
+
+type ChargingPolicy interface {
+	Name() string                         // nom de la politique (pour l'affichage pour savoir quelle stratégie est appelée)
+	Question() MessageType                // type de question posée aux véhicules (ProposePrice pour méthode pricing ou AskNeed pour répartition de puissance)
+	FirstPrice(basePrice float64) float64 // prix initial proposé aux véhicules au premier tour
+	// Appelé quand toutes les voitures ont répondu
+	Decide(tick int, price, pSiteKW float64, answers []strategies.EVState) (done bool, nextPrice float64, alloc map[int]float64) // done = false -> on refait un tour de marché
+}
+
+// stratégie du pricing :  on monte le prix tant que la demande totale dépasse la puissance maxi du site
+// les voitures répondent selon leur WTP
+type MarketPolicy struct {
+	PriceStep float64 // pas de variation du prix à chaque tour de marché
+	MaxPrice  float64 // prix max au-delà duquel on arrête le marché
+}
+
+func (m MarketPolicy) Name() string {
+	return "Pricing (tâtonnement walrasien)"
+}
+
+func (m MarketPolicy) Question() MessageType {
+	return ProposePrice
+}
+
+func (m MarketPolicy) FirstPrice(base float64) float64 {
+	return base
+}
+
+func (m MarketPolicy) Decide(tick int, price, pSiteKW float64, answers []strategies.EVState) (done bool, nextPrice float64, alloc map[int]float64) {
+	total := 0.0
+	alloc = make(map[int]float64)
+	// calcul de la demande totale et allocation à chaque voiture dans la map alloc
+	for _, a := range answers {
+		total += a.MaxPowerKW
+		alloc[a.ID] = a.MaxPowerKW
+	}
+
+	// cas où la demande est inférieure à l'offre en puissance ou qu'on a atteint le prix max : on arrête le marché et on alloue la puissance demandée à chaque voiture
+	if total <= pSiteKW || price >= m.MaxPrice {
+		return true, price, alloc
+	}
+
+	// sinon on continue le marché en augmentant le prix d'un step
+	return false, math.Min(m.MaxPrice, price+m.PriceStep), nil
+}
+
+// startégie du prix fixe : on fixe un prix et on demande aux voitures combien de puissance elles veulent pour atteindre leur objectif de charge
+// le manager alloue ensuite la puissance disponible selon une des stratégie de répartition de puissance (FCFS, EDF, LLF...)
+type FixedPricePolicy struct {
+	Price    float64                  // prix fixe proposé aux véhicules
+	Strategy strategies.PowerStrategy // faut choisir une des strats
+}
+
+func (f FixedPricePolicy) Name() string {
+	return "Prix fixe + " + f.Strategy.Name()
+}
+
+func (f FixedPricePolicy) Question() MessageType {
+	return AskNeed
+}
+
+func (f FixedPricePolicy) FirstPrice(base float64) float64 {
+	return f.Price
+}
+
+func (f FixedPricePolicy) Decide(tick int, price, pSiteKW float64, answers []strategies.EVState) (done bool, nextPrice float64, alloc map[int]float64) {
+	return true, price, f.Strategy.Allocate(tick, pSiteKW, answers) // on alloue la puissance selon la stratégie choisie
+}

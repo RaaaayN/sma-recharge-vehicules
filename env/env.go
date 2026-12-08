@@ -4,7 +4,7 @@
 //        Centralise l'horloge, les bornes passives (O, définies dans site.go),
 //        la flotte de véhicules et l'historique des métriques de manière
 //        thread-safe (embarque sync.RWMutex comme AgentPI dans le cours).
-// IMPORTS : "sync", "math", "sma/agt", "sma/config".
+// IMPORTS : "sync", "math", "sma/agt", "sma/config", "sma/battery".
 // ============================================================================
 //
 // CE QUI EST CODÉ ICI :
@@ -14,15 +14,19 @@
 //    (objets passifs de site.go), ags []*agt.Vehicle et history []ArchivedTick.
 // 3. GetBasePrice() float64 : calcule le tarif plancher à l'heure courante
 //    (protégé par RLock/RUnlock, implémente une partie de agt.ManagerEnv).
+// 4. ApplyCharge(powerPerVehicle map[int]float64) : applique la recharge des batteries sur un tick
+//    (protégé par Lock/Unlock, retourne la puissance totale délivrée).
+// 5. NewEnvironment(chargers []Charger) *Environment : constructeur d'environnement
+//     avec les bornes de recharge.
+// 6. History() []ArchivedTick : retourne une copie de l'historique des ticks
+//     archivés (protégé par RLock/RUnlock).
 // ============================================================================
-
-//Il manque la fonction NewEnvrionment et ApplyCharge()
-//On peut aussi faire une fonction pour exporter des métriques dans un fichier CSV.
 
 package env
 
 import (
 	"sma/agt"
+	"sma/battery"
 	"sma/config"
 	"sync"
 )
@@ -38,7 +42,7 @@ type Environment struct {
 	sync.RWMutex
 	tick     int
 	chargers []Charger      // O : les bornes de recharge (définies dans site.go)
-	agts      []*agt.Vehicle // A : tous les véhicules de la simulation
+	agts     []*agt.Vehicle // A : tous les véhicules de la simulation
 	history  []ArchivedTick // Historique des 144 ticks pour l'analyse
 }
 
@@ -47,9 +51,7 @@ type Environment struct {
 //Il va falloir définir l'object statique borne de la simulation
 // --> sync.RWMutex pour faire en sorte que seul un vehicule en même temps puisse essayer de se plug et unplug en même temps
 
-
-
-//Méthode de l'interface VehicleEnv de vehicle.go
+// Méthode de l'interface VehicleEnv de vehicle.go
 func (e *Environment) CurrentTick() int {
 	e.RLock()
 	defer e.RUnlock()
@@ -80,7 +82,7 @@ func (e *Environment) Unplug(vehicleID, chargerID int) {
 	}
 }
 
-//Méthode de l'interface ManagerEnv demanager.go
+// Méthode de l'interface ManagerEnv demanager.go
 func (e *Environment) GetPluggedVehicles() []*agt.Vehicle {
 	e.RLock()
 	defer e.RUnlock()
@@ -102,28 +104,64 @@ func (e *Environment) GetBasePrice() float64 {
 
 //Méthode pour simulation.go
 
-func (e *Environment) SetTick (t int) {
+func (e *Environment) SetTick(t int) {
 	e.Lock()
 	defer e.Unlock()
 	e.tick = t
 }
 
-//Appliquer la recharge des batteries sur un tick
+// Appliquer la recharge des batteries sur un tick
 func (e *Environment) ApplyCharge(powerPerVehicle map[int]float64) float64 {
-	return 0.0 // --> À faire part Agathe avec tes résultats de l'état de l'art due lres équations de recharge des véhicules
+	e.Lock()                                 // verrou pour protéger l'accès aux véhicules et à leurs batteries
+	defer e.Unlock()                         // déverrouillage à la fin de la fonction
+	dt := float64(config.TickMinutes) / 60.0 // durée d'un tick en heures
+	total := 0.0
+	for _, v := range e.agts { // pour chaque véhicule
+		alloc, ok := powerPerVehicle[v.ID]
+		if !ok || v.State != agt.VehiclePlugged { // si le véhicule n'est pas branché ou n'a pas reçu d'allocation, on passe au suivant
+			continue
+		}
+		need := (v.TargetSoC - v.CurrentSoC) * v.BatteryCapacity // besoin en kWh pour atteindre le SoC cible
+		// puissance réellement reçue : min(allocation, borne, voiture, courbe batterie, besoin)
+		p := battery.ReceivedPowerKW(alloc, config.MaxChargerPowerKW, v.MaxPowerAcceptedKW, v.CurrentSoC, need, dt)
+		v.CurrentSoC = battery.UpdateSoC(v.CurrentSoC, p, dt, v.BatteryCapacity) // mise à jour du SoC
+		total += p
+	}
+	return total
 }
 
-
-func (e *Environment) ArchiveTick (tick int, price, totalPowerKW float64, nPlugged int) {
+func (e *Environment) ArchiveTick(tick int, price, totalPowerKW float64, nPlugged int) {
 	e.Lock()
 	defer e.Unlock()
 
 	tickToBeArchived := ArchivedTick{
-		Tick : tick,
-		Price : price,
-		TotalPowerKW : totalPowerKW,
-		PluggedVehicles : nPlugged,
+		Tick:            tick,
+		Price:           price,
+		TotalPowerKW:    totalPowerKW,
+		PluggedVehicles: nPlugged,
 	}
 
 	e.history = append(e.history, tickToBeArchived)
+}
+
+// fonctions utilitaires pour la création de l'environnement
+
+// création de l'environnement avec les bornes de recharge
+func NewEnvironment(chargers []Charger) *Environment {
+	return &Environment{chargers: chargers}
+}
+
+// on ajoute les véhicules à l'environnement (on peut pas tout créer d'un coup car les véhicules ont besoin de l'environnement pour se brancher)
+func (e *Environment) SetVehicles(vehicles []*agt.Vehicle) {
+	e.Lock() // verrou pour protéger l'accès à la liste des véhicules (pas de lecture possible pendant l'ajout d'un véhicule)
+	defer e.Unlock()
+	e.agts = vehicles
+}
+
+// méthode qui permet de récupérer l'historique des ticks archivés pour l'affichage
+func (e *Environment) History() []ArchivedTick {
+	e.RLock() // pas de nouveau ticks qui arrivent pendant la lecture de l'historique
+	defer e.RUnlock()
+	return append([]ArchivedTick(nil), e.history...) // retourne une copie de l'historique pour éviter que le vrai soit modifié
+	// les ... permettent de décomposer le slice en éléments individuels pour les copier dans un nouveau slice
 }
