@@ -38,4 +38,5 @@ const (
 	FixedPriceEurKWh = 0.17 // prix affiché par le parking en mode prix fixe
 	Seed             = 42   // graine aléatoire : même graine = mêmes voitures
 	KWhPerVehicle    = 0.17 // quantité d'énergie à fournir à chaque véhicule pour atteindre son objectif de charge
+	KWhPerKm= 0.15 // consommation moyenne d'un véhicule électrique en kWh/km
 )

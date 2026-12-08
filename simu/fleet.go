@@ -4,13 +4,18 @@
 package simu
 
 import (
+	"math"
 	"math/rand/v2"
+
 	"sma/agt"
+	"sma/config" // KWhPerKm (consommation) pour calculer E_min
+	"sma/stats"  // MinEnergy : E_min = distance × consommation + réserve
 )
 
-// là C'EST JUSTE UNE VERSION SIMPLE POUR TESTER SANS PRENDRE EN COMPTE LES 3 TYPES DE PROFILS DE USERS !
+// les caractéristiques de chaque véhicule sont maintenant tirées dans les intervalles de son profil (urgent, navetteur, flexible), définis dans profile.go
+// les valeurs des profils sont provisoires, à caler sur le dataset ACN
 
-// GenerateFleet crée n véhicules totalement aléatoires. Même graine (seed) = mêmes voitures, pour pouvoir comparer deux stratégies sur exactement la même journée !
+// GenerateFleet crée n véhicules à partir des profils d'usagers. Même graine (seed) = mêmes voitures, pour pouvoir comparer deux stratégies sur exactement la même journée !
 
 func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
 	rng := rand.New(rand.NewPCG(seed, seed)) // générateur pseudo-aléatoire avec graine fixe
@@ -18,22 +23,39 @@ func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
 
 	for i := 1; i <= n; i++ { // on crée n véhicules avec des catactéristiques aléatoires
 
-		arrival := 42 + rng.IntN(66)        // arrivée entre 7h et 18h
-		stay := 6 + rng.IntN(48)            // durée de séjour sur le parking entre 1h et 9h
-		departure := min(arrival+stay, 143) // départ prévu avant minuit
-		capacity := 40 + 35*rng.Float64()   // batterie des modèles de véhicules : 40 à 75 kWh
-		maxPower := 7.4                     // chargeur embarqué : 7,4 ou 11 kW : 1 chance sur 2
+		p := pickProfile(rng) // tirage du profil de l'usager selon les parts de chaque profil dans la flotte
+
+		arrival := hourToTick(p.ArrivalHour.draw(rng))    // heure d'arrivée tirée dans l'intervalle du profil, convertie en tick
+		stay := max(1, hourToTick(p.StayHours.draw(rng))) // durée de séjour du profil, au moins 1 tick
+		departure := min(arrival+stay, 143)               // départ prévu avant minuit
+		capacity := 40 + 35*rng.Float64()                 // batterie des modèles de véhicules : 40 à 75 kWh
+		maxPower := 7.4                                   // chargeur embarqué : 7,4 ou 11 kW : 1 chance sur 2
 		if rng.Float64() < 0.5 {
 			maxPower = 11
 		}
-		soc := 0.1 + 0.5*rng.Float64()    // les véhicules arrivent avec niveau de charge entre 10 et 60 %
-		target := 0.8 + 0.1*rng.Float64() // veulent repartir avec 80 à 90 %
-		// paramètres de WTP : générés aléatoirement avec des valeurs comprises entre 0,5 et 1,5 pour alpha et beta, et entre 0,3 et 0,7 pour gamma
-		alpha := 0.5 + rng.Float64()
-		beta := 0.5 + rng.Float64()
-		gamma := 0.3 + 0.4*rng.Float64()
+		soc := p.ArrivalSoC.draw(rng)   // niveau de charge à l'arrivée, selon le profil
+		target := p.TargetSoC.draw(rng) // niveau de charge souhaité au départ, selon le profil
 
-		vehicles = append(vehicles, agt.NewVehicle(i, capacity, maxPower, soc, target, arrival, departure, alpha, beta, gamma, e))
+		// E_min : énergie nécessaire pour le prochain trajet + réserve de sécurité (anxiété d'autonomie du profil)
+		minKWh := stats.MinEnergy(p.TripKm.draw(rng), config.KWhPerKm, p.ReserveKWh.draw(rng))
+		// on impose E_min ≤ E_cible : si le trajet demande plus que la cible, on relève la cible (sans dépasser 100 %)
+		target = math.Max(target, math.Min(1, soc+minKWh/capacity))
+		minKWh = math.Min(minKWh, (target-soc)*capacity) // si même à 100 % le trajet n'est pas couvert, E_min est ramené à E_cible
+
+		// paramètres de WTP : tirés dans les intervalles du profil (un urgent accepte de payer plus cher qu'un flexible)
+		alpha := p.Alpha.draw(rng)
+		beta := p.Beta.draw(rng)
+		gamma := p.Gamma.draw(rng)
+
+		v := agt.NewVehicle(i, capacity, maxPower, soc, target, arrival, departure, alpha, beta, gamma, e)
+
+		// infos du profil utilisées par les métriques de satisfaction (stats.Departure)
+		v.Profile = p.Name
+		v.MinKWh = minKWh
+		v.BudgetEurKWh = p.BudgetEurKWh.draw(rng)                                               // prix moyen jugé acceptable (€/kWh)
+		v.WWait, v.WCost, v.WDepart = p.WWait.draw(rng), p.WCost.draw(rng), p.WDepart.draw(rng) // poids des pénalités attente / coût / départ
+
+		vehicles = append(vehicles, v)
 	}
 	return vehicles
 }
