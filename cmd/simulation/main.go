@@ -20,6 +20,7 @@ import (
 	"sma/config"
 	"sma/env"
 	"sma/simu"
+	"sma/stats"
 	"sma/strategies"
 )
 
@@ -96,4 +97,34 @@ func main() {
 
 	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
 	fmt.Printf("Véhicules ayant atteint leur objectif : %d / %d\n", reached, len(vehicles))
+
+	// métriques de satisfaction
+	ds := make([]stats.Departure, 0, len(vehicles))
+	for _, v := range vehicles {
+		target := (v.TargetSoC - v.ArrivalSoC) * v.BatteryCapacity
+		stay := v.DepartTick - v.ArrivalTick
+		wait := stay // jamais chargé : il a attendu tout son séjour
+		if v.FirstChargeTick >= 0 {
+			wait = v.FirstChargeTick - v.ArrivalTick
+		}
+		ds = append(ds, stats.Departure{
+			ReceivedKWh: v.ReceivedKWh,
+			TargetKWh:   target,
+			MinKWh:      0.5 * target, // provisoire, en attendant les profils d'Agathe
+			WaitTicks:   wait,
+			StayTicks:   stay,
+			Paid:        v.PaidEur,
+			Budget:      target * config.FixedPriceEurKWh * 1.2, // provisoire : 20 % au-dessus du prix fixe
+			WWait:       0.2,                                    // TODO: poids provisoires, identiques pour tous, implémenter un système de génération de profils
+			WCost:       0.2,
+			WDepart:     0, // personne ne part en retard aujourd'hui
+		})
+	}
+
+	s := stats.Summarize(ds)
+	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
+	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
+	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
+	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+
 }

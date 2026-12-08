@@ -80,7 +80,7 @@ func (sim *SimulationMA) Run(ctx context.Context) {
 		sim.LaunchMarket(ctx) //powerGivenPerVehicle est une map[vehicleID]powerKW
 
 		//4 Applique la recharge
-		totalPowerKW := sim.env.ApplyCharge(sim.manager.PowerPerVehicle)
+		totalPowerKW := sim.env.ApplyCharge(sim.manager.PowerPerVehicle, sim.manager.FinalPrice)
 
 		//5 save
 		sim.log(tick, sim.manager.FinalPrice, totalPowerKW, len(sim.manager.PowerPerVehicle))
