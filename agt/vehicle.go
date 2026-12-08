@@ -133,6 +133,8 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		AssignedChargerID:  -1,
 		env:                env,
 		Cin:                make(chan Message),
+		ArrivalSoC:         curSoC,
+		FirstChargeTick:    -1, //ne jamais chargé au départ
 	}
 }
 
