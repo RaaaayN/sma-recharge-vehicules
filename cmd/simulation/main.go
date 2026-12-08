@@ -110,14 +110,14 @@ func main() {
 		ds = append(ds, stats.Departure{
 			ReceivedKWh: v.ReceivedKWh,
 			TargetKWh:   target,
-			MinKWh:      0.5 * target, // provisoire, en attendant les profils d'Agathe
+			MinKWh:      v.MinKWh, // provisoire, en attendant les profils d'Agathe
 			WaitTicks:   wait,
 			StayTicks:   stay,
 			Paid:        v.PaidEur,
-			Budget:      target * config.FixedPriceEurKWh * 1.2, // provisoire : 20 % au-dessus du prix fixe
-			WWait:       0.2,                                    // TODO: poids provisoires, identiques pour tous, implémenter un système de génération de profils
-			WCost:       0.2,
-			WDepart:     0, // personne ne part en retard aujourd'hui
+			Budget:      v.BudgetEurKWh*target, // provisoire : 20 % au-dessus du prix fixe
+			WWait:       v.WWait,                                  
+			WCost:       v.WCost,
+			WDepart:     v.WDepart, // personne ne part en retard aujourd'hui
 		})
 	}
 
