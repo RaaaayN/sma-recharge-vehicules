@@ -84,11 +84,17 @@ type Vehicle struct {
 	CurrentSoC         float64 //% compris entre 0 et 1
 	TargetSoC          float64 //%
 
-	//pour brancher aux métriques
+	// Rayan : pour brancher aux métriques
 	ArrivalSoC      float64 // SoC à l'arrivée (CurrentSoC change pendant la charge)
 	ReceivedKWh     float64 // énergie reçue depuis l'arrivée
 	PaidEur         float64 // montant payé
 	FirstChargeTick int     // -1 tant que le véhicule n'a jamais chargé
+
+	// Rayan :profil de l'usager (rempli par simu.GenerateFleet)
+	Profile               string
+	MinKWh                float64 // E_min : énergie pour le prochain trajet + réserve
+	BudgetEurKWh          float64 // prix moyen jugé acceptable
+	WWait, WCost, WDepart float64 // poids des pénalités de satisfaction
 
 	//arrivee et depart
 	ArrivalTick int
