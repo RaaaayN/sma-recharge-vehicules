@@ -36,8 +36,11 @@ func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
 		soc := p.ArrivalSoC.draw(rng)   // niveau de charge à l'arrivée, selon le profil
 		target := p.TargetSoC.draw(rng) // niveau de charge souhaité au départ, selon le profil
 
-		// E_min : énergie nécessaire pour le prochain trajet + réserve de sécurité (anxiété d'autonomie du profil)
-		minKWh := stats.MinEnergy(p.TripKm.draw(rng), config.KWhPerKm, p.ReserveKWh.draw(rng))
+		// besoin réel du prochain trajet + réserve (énergie absolue dans la batterie au départ, inconnue du manager)
+		need := stats.MinEnergy(p.TripKm.draw(rng), config.KWhPerKm, p.ReserveKWh.draw(rng))
+		// E_min = ce qu'il reste à recevoir une fois déduite l'énergie déjà présente à l'arrivée
+		minKWh := math.Max(0, need-soc*capacity)
+
 		// on impose E_min ≤ E_cible : si le trajet demande plus que la cible, on relève la cible (sans dépasser 100 %)
 		target = math.Max(target, math.Min(1, soc+minKWh/capacity))
 		minKWh = math.Min(minKWh, (target-soc)*capacity) // si même à 100 % le trajet n'est pas couvert, E_min est ramené à E_cible
