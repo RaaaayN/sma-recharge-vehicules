@@ -15,6 +15,14 @@ go run ./cmd/fit -n 50 -seed 7                       # autre taille ou autre gra
 
 Par défaut : 30 véhicules, graine 42, résultat dans `data/flotte_acn.csv`. La même graine donne les mêmes véhicules.
 
+Pour lancer la simulation sur cette flotte (depuis la racine du dépôt) :
+
+```bash
+go run ./cmd/simulation -policy=edf -fleet=acn   # flotte ACN
+```
+
+La simulation ne lit pas `flotte_acn.csv` : elle refait le tirage et le garde en mémoire à partir de `data/sessions_acn.csv` avec la même graine, donc ce sont les mêmes véhicules.
+
 ## 3. Source
 
 [ACN-Data](https://ev.caltech.edu/dataset) : sessions de recharge publiques du parking de Caltech. Export utilisé : du 02/09/2019 au 22/11/2019, assez de semaines pour être représentatif, et avant 2020 pour éviter les effets du Covid. L'export brut n'est pas versionné dans notre Github, seulement les sessions nettoyées.
