@@ -3,11 +3,25 @@
 <head>
   <meta charset="utf-8">
   <title>Recharge VE - parking</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    #wrap { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+    #legend div { display: flex; align-items: center; gap: .5rem; margin: .2rem 0; }
+    #legend i { width: 14px; height: 14px; border-radius: 3px; }
+    #legend b { margin-left: auto; padding-left: 1rem; }
+    aside { min-width: 230px; }
+  </style>
 </head>
 <body>
   <h1>Parking</h1>
-  <p><a href="index.html">← Dashboard</a></p>
-  <canvas id="parking" width="900" height="420" style="max-width: 100%"></canvas>
+  <p><a href="index.html">← Dashboard</a> · <button id="pause">Pause</button> <span id="clock"></span></p>
+  <div id="wrap">
+    <canvas id="parking" width="900" height="420" style="max-width: 100%"></canvas>
+    <aside>
+      <div id="legend"></div>
+      <p id="info">Clique sur une voiture.</p>
+    </aside>
+  </div>
   <script src="parking.js"></script>
 </body>
 </html>
