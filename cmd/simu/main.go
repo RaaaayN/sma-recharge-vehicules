@@ -16,6 +16,7 @@ import (
 	"sma/config"
 	"sma/env"
 	"sma/simu"
+	"sma/stats"
 )
 
 const (
@@ -23,10 +24,10 @@ const (
 )
 
 // realDay joue une journée complète avec la vraie simulation et garde une photo par tick.
-func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, error) {
+func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, stats.Summary, error) {
 	policy, err := simu.ChoosePolicy(policyName)
 	if err != nil {
-		return env.SimConfig{}, nil, err
+		return env.SimConfig{}, nil, stats.Summary{}, err
 	}
 
 	chargers := env.NewACChargers(config.NbChargers)
@@ -54,14 +55,15 @@ func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // arrête les goroutines des agents
 	sim.Run(ctx)
-	return cfg, day, nil
+
+	return cfg, day, stats.Summarize(simu.Departures(vehicles)), nil
 }
 
 func main() {
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal")
 	flag.Parse()
 
-	cfg, day, err := realDay(*policyName)
+	cfg, day, summary, err := realDay(*policyName)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -71,6 +73,11 @@ func main() {
 	http.HandleFunc("/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(cfg)
+	})
+
+	http.HandleFunc("/summary", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(summary)
 	})
 
 	http.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
