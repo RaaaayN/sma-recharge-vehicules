@@ -21,38 +21,16 @@ import (
 	"sma/env"
 	"sma/simu"
 	"sma/stats"
-	"sma/strategies"
 )
 
-// fonction qui permet de choisir une des stratégies de recharge en fonction de l'argument donnée en ligne de commande
-func choosePolicy(name string) (agt.ChargingPolicy, error) {
-	price := config.FixedPriceEurKWh
-	minKW := 1.4
-	tickHours := float64(config.TickMinutes) / 60.0
 
-	switch name {
-	case "market": // pricing
-		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
-	case "fcfs": // prix fixe + premier arrivé premier servi
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.FCFS{MinKW: minKW}}, nil
-	case "edf": // prix fixe + départ le plus proche d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EDF{MinKW: minKW}}, nil
-	case "llf": // prix fixe + plus petite laxité d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LLF{TickHours: tickHours, MinKW: minKW}}, nil
-	case "lowsoc": // prix fixe + batterie la plus vide d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LowestSoCFirst{MinKW: minKW}}, nil
-	case "equal": // prix fixe + partage équitable
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EqualShare{}}, nil
-	}
-	return nil, fmt.Errorf("politique inconnue : %q", name)
-}
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
 	flag.Parse()
 
-	policy, err := choosePolicy(*policyName)
+	policy, err := simu.ChoosePolicy(*policyName)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
