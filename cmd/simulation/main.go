@@ -4,8 +4,9 @@
 //        véhicules, manager), lance une journée de simulation avec la politique
 //        choisie en ligne de commande, puis affiche un résumé.
 // EXEMPLES :
-//   go run ./cmd/simulation -policy=edf
-//   go run ./cmd/simulation -policy=market
+//   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
+//   go run ./cmd/simulation -policy=market       (pricing)
+//   go run ./cmd/simulation -policy=hybrid-edf   (pricing, puis EDF au prix max)
 // ============================================================================
 
 package main
@@ -15,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"sma/agt"
 	"sma/config"
@@ -24,32 +26,55 @@ import (
 	"sma/strategies"
 )
 
-// fonction qui permet de choisir une des stratégies de recharge en fonction de l'argument donnée en ligne de commande
-func choosePolicy(name string) (agt.ChargingPolicy, error) {
-	price := config.FixedPriceEurKWh
-	minKW := 1.4
+// chooseStrategy renvoie la stratégie de répartition de puissance à prix fixe correspondant au nom donné
+func chooseStrategy(name string) (strategies.PowerStrategy, error) {
+	minKW := config.MinChargerPowerKW
 	tickHours := float64(config.TickMinutes) / 60.0
 
 	switch name {
-	case "market": // pricing
-		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
-	case "fcfs": // prix fixe + premier arrivé premier servi
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.FCFS{MinKW: minKW}}, nil
-	case "edf": // prix fixe + départ le plus proche d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EDF{MinKW: minKW}}, nil
-	case "llf": // prix fixe + plus petite laxité d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LLF{TickHours: tickHours, MinKW: minKW}}, nil
-	case "lowsoc": // prix fixe + batterie la plus vide d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LowestSoCFirst{MinKW: minKW}}, nil
-	case "equal": // prix fixe + partage équitable
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EqualShare{}}, nil
+	case "fcfs": // premier arrivé premier servi
+		return strategies.FCFS{MinKW: minKW}, nil
+	case "edf": // départ le plus proche d'abord
+		return strategies.EDF{MinKW: minKW}, nil
+	case "llf": // plus petite laxité d'abord
+		return strategies.LLF{TickHours: tickHours, MinKW: minKW}, nil
+	case "lowsoc": // batterie la plus vide d'abord
+		return strategies.LowestSoCFirst{MinKW: minKW}, nil
+	case "equal": // partage équitable
+		return strategies.EqualShare{}, nil
 	}
-	return nil, fmt.Errorf("politique inconnue : %q", name)
+	return nil, fmt.Errorf("stratégie inconnue : %q", name)
+}
+
+// choosePolicy renvoie la politique de recharge correspondant à l'argument en ligne de commande :
+//   - "market" : pricing seul
+//   - "hybrid-<strat>" : pricing, puis la stratégie <strat> si le prix max est atteint
+//   - "<strat>" : prix fixe + la stratégie <strat>
+func choosePolicy(name string) (agt.ChargingPolicy, error) {
+	if name == "market" {
+		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
+	}
+
+	// si le nom commence par "hybrid-", on garde la suite (ex : "edf") comme nom de stratégie
+	if strategyName, isHybrid := strings.CutPrefix(name, "hybrid-"); isHybrid {
+		strategy, err := chooseStrategy(strategyName)
+		if err != nil {
+			return nil, err
+		}
+		return agt.HybridPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket, Strategy: strategy}, nil
+	}
+
+	// sinon : prix fixe + stratégie
+	strategy, err := chooseStrategy(name)
+	if err != nil {
+		return nil, err
+	}
+	return agt.FixedPricePolicy{Price: config.FixedPriceEurKWh, Strategy: strategy}, nil
 }
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
-	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
 	flag.Parse()
 
 	policy, err := choosePolicy(*policyName)
