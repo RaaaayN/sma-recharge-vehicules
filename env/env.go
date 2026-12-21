@@ -111,7 +111,7 @@ func (e *Environment) SetTick(t int) {
 }
 
 // Appliquer la recharge des batteries sur un tick
-func (e *Environment) ApplyCharge(powerPerVehicle map[int]float64) float64 {
+func (e *Environment) ApplyCharge(powerPerVehicle map[int]float64, price float64) float64 {
 	e.Lock()                                 // verrou pour protéger l'accès aux véhicules et à leurs batteries
 	defer e.Unlock()                         // déverrouillage à la fin de la fonction
 	dt := float64(config.TickMinutes) / 60.0 // durée d'un tick en heures
@@ -125,6 +125,13 @@ func (e *Environment) ApplyCharge(powerPerVehicle map[int]float64) float64 {
 		// puissance réellement reçue : min(allocation, borne, voiture, courbe batterie, besoin)
 		p := battery.ReceivedPowerKW(alloc, config.MaxChargerPowerKW, v.MaxPowerAcceptedKW, v.CurrentSoC, need, dt)
 		v.CurrentSoC = battery.UpdateSoC(v.CurrentSoC, p, dt, v.BatteryCapacity) // mise à jour du SoC
+		if p > 0 {
+			v.ReceivedKWh += p * dt
+			v.PaidEur += p * dt * price
+			if v.FirstChargeTick < 0 {
+				v.FirstChargeTick = e.tick
+			}
+		}
 		total += p
 	}
 	return total
