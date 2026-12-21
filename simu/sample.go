@@ -31,6 +31,13 @@ type VehicleSpec struct {
 	Alpha       float64
 	Beta        float64
 	Gamma       float64
+
+	// pour les métriques de satisfaction
+	MinKWh       float64 // E_min : énergie minimale pour repartir
+	BudgetEurKWh float64 // prix moyen jugé acceptable (€/kWh)
+	WWait        float64 // poids de la pénalité d'attente
+	WCost        float64 // poids de la pénalité de coût
+	WDepart      float64 // poids de la pénalité de départ décalé
 }
 
 // EnergyNeedKWh est l'énergie à recharger entre l'arrivée et la cible
@@ -89,6 +96,15 @@ func (p *Pool) Sample(n int, seed uint64) []VehicleSpec {
 			Beta:        uniform(h.Beta, rng.Float64()),
 			Gamma:       uniform(h.Gamma, rng.Float64()),
 		})
+
+		// E_min, budget et poids de satisfaction, tirés dans le tableau Profiles
+		spec := &specs[len(specs)-1]  // on modifie le dernier élément du slice
+		prefs := Profiles[pk.profile] // même ordre que ProfileID : urgent, navetteur, flexible
+		spec.MinKWh = h.MinShare[pk.profile] * spec.EnergyNeedKWh()
+		spec.BudgetEurKWh = prefs.BudgetEurKWh.draw(rng)
+		spec.WWait = prefs.WWait.draw(rng)
+		spec.WCost = prefs.WCost.draw(rng)
+		spec.WDepart = prefs.WDepart.draw(rng)
 	}
 	return specs
 }
@@ -169,17 +185,22 @@ func BuildFleet(specs []VehicleSpec, e agt.VehicleEnv) []*agt.Vehicle {
 	for i, s := range specs {
 		vehicles[i] = agt.NewVehicle(s.ID, s.CapacityKWh, s.MaxPowerKW, s.SoCArrival, s.SoCTarget,
 			s.ArrivalTick, s.DepartTick, s.Alpha, s.Beta, s.Gamma, e)
+		vehicles[i].Profile = s.Profile.String()
+		vehicles[i].MinKWh = s.MinKWh
+		vehicles[i].BudgetEurKWh = s.BudgetEurKWh
+		vehicles[i].WWait, vehicles[i].WCost, vehicles[i].WDepart = s.WWait, s.WCost, s.WDepart
 	}
 	return vehicles
 }
 
 // WriteCSV écrit le dataset de véhicules (une ligne par véhicule).
 func WriteCSV(path string, specs []VehicleSpec) error {
-	text := "id,profil,arrivee_tick,depart_tick,arrivee_h,depart_h,capacite_kwh,puissance_max_kw,soc_arrivee,soc_cible,energie_kwh,alpha,beta,gamma\n"
+	text := "id,profil,arrivee_tick,depart_tick,arrivee_h,depart_h,capacite_kwh,puissance_max_kw,soc_arrivee,soc_cible,energie_kwh,alpha,beta,gamma,emin_kwh,budget_eur_kwh,w_attente,w_cout,w_depart\n"
 	for _, s := range specs {
-		text += fmt.Sprintf("%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+		text += fmt.Sprintf("%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
 			s.ID, s.Profile, s.ArrivalTick, s.DepartTick, tickToHour(s.ArrivalTick), tickToHour(s.DepartTick),
-			s.CapacityKWh, s.MaxPowerKW, s.SoCArrival, s.SoCTarget, s.EnergyNeedKWh(), s.Alpha, s.Beta, s.Gamma)
+			s.CapacityKWh, s.MaxPowerKW, s.SoCArrival, s.SoCTarget, s.EnergyNeedKWh(), s.Alpha, s.Beta, s.Gamma,
+			s.MinKWh, s.BudgetEurKWh, s.WWait, s.WCost, s.WDepart)
 	}
 	return writeFile(path, text)
 }
