@@ -1,7 +1,6 @@
 // Fabrique la flotte de véhicules : Sample tire n vraies sessions et y ajoute les hypothèses
 //(même graine = mêmes véhicules), BuildFleet les transforme en agents, WriteCSV et
-//FleetSummary écrivent et résument le dataset, PeakDemandKW mesure si la flotte met le
-//site sous tension.
+//FleetSummary écrivent et résument le dataset, PeakDemandKW mesure si la flotte dépasse la puissance du site.
 
 package simu
 
