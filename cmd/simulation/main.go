@@ -87,16 +87,7 @@ func main() {
 		}
 	}
 
-	// résumé qui précise combien de véhicules ont atteint leur objectif de charge
-	reached := 0
-	for _, v := range vehicles {
-		if v.CurrentSoC >= v.TargetSoC-0.01 { // tolérance de 1 % pour les arrondis
-			reached++
-		}
-	}
-
 	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
-	fmt.Printf("Véhicules ayant atteint leur objectif : %d / %d\n", reached, len(vehicles))
 
 	// métriques de satisfaction
 	ds := make([]stats.Departure, 0, len(vehicles))
@@ -114,8 +105,8 @@ func main() {
 			WaitTicks:   wait,
 			StayTicks:   stay,
 			Paid:        v.PaidEur,
-			Budget:      v.BudgetEurKWh*target, // provisoire : 20 % au-dessus du prix fixe
-			WWait:       v.WWait,                                  
+			Budget:      v.BudgetEurKWh * target, // provisoire : 20 % au-dessus du prix fixe
+			WWait:       v.WWait,
 			WCost:       v.WCost,
 			WDepart:     v.WDepart, // personne ne part en retard aujourd'hui
 		})
