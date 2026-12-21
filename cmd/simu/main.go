@@ -4,84 +4,67 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"net/http"
 	"time"
 
+	"sma/agt"
 	"sma/config"
 	"sma/env"
+	"sma/simu"
 )
 
 const (
-	nVehicles   = 15
 	ticksPerDay = 24 * 60 / config.TickMinutes
-	capacityKWh = 50.0
-	targetSoc   = 0.8
 )
 
-func fakeDay(seed uint64) (env.SimConfig, []env.TickSnapshot) {
-	r := rand.New(rand.NewPCG(seed, 0))
-	cfg := env.SimConfig{
-		Seed: int64(seed), Strategy: "Données factices",
-		Ticks: ticksPerDay, MinutesPerTick: config.TickMinutes,
+// realDay joue une journée complète avec la vraie simulation et garde une photo par tick.
+func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, error) {
+	policy, err := simu.ChoosePolicy(policyName)
+	if err != nil {
+		return env.SimConfig{}, nil, err
 	}
 
-	soc := make([]float64, nVehicles)
-	for i := range soc {
-		soc[i] = 0.2 + 0.3*r.Float64()
-		arrival := 42 + r.IntN(18) // entre 7h et 10h
+	chargers := env.NewACChargers(config.NbChargers)
+	e := env.NewEnvironment(chargers)
+	vehicles := simu.GenerateFleet(config.NbVehicles, config.Seed, e)
+	e.SetVehicles(vehicles)
+	pm := agt.NewParkingManager(0, e, config.NbChargers, policy)
+
+	cfg := env.SimConfig{
+		Seed: int64(config.Seed), Strategy: policy.Name(),
+		Ticks: ticksPerDay, MinutesPerTick: config.TickMinutes,
+	}
+	for _, v := range vehicles {
 		cfg.Vehicles = append(cfg.Vehicles, env.VehicleConfig{
-			ID: i, Arrival: arrival, Departure: arrival + 30 + r.IntN(30),
-			EnergyNeeded: (targetSoc - soc[i]) * capacityKWh,
-			MaxPower:     config.MaxChargerPowerKW,
+			ID: v.ID, Arrival: v.ArrivalTick, Departure: v.DepartTick,
+			EnergyNeeded: (v.TargetSoC - v.ArrivalSoC) * v.BatteryCapacity,
+			MaxPower:     v.MaxPowerAcceptedKW,
 		})
 	}
 
-	const dtHours = float64(config.TickMinutes) / 60
 	var day []env.TickSnapshot
-	for t := range ticksPerDay {
-		s := env.TickSnapshot{T: t, PSite: config.MaxSitePowerKW, Price: config.ComputeBasePrice(t)}
-		demand := 0.0
-		for i, v := range cfg.Vehicles {
-			vs := env.VehicleSnapshot{ID: v.ID, State: "absent", Soc: soc[i], TargetSoc: targetSoc, ChargerID: -1}
-			switch {
-			case t >= v.Departure:
-				vs.State = "parti"
-			case t >= v.Arrival:
-				vs.State, vs.ChargerID = "chargé", i
-				if need := (targetSoc - soc[i]) * capacityKWh; need > 0.01 {
-					vs.State = "en charge"
-					vs.AllocatedKW = min(v.MaxPower, need/dtHours)
-					demand += vs.AllocatedKW
-				}
-			}
-			s.Vehicles = append(s.Vehicles, vs)
-		}
+	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
+	sim.OnTick = func(s env.TickSnapshot) { day = append(day, s) }
 
-		// Au-delà de la limite : partage proportionnel et prix qui monte (imitation du marché).
-		ratio := 1.0
-		if demand > s.PSite {
-			ratio = s.PSite / demand
-			s.Price = min(config.MaxPriceMarket, s.Price+(demand-s.PSite)*config.PriceStep)
-		}
-		for i := range s.Vehicles {
-			vs := &s.Vehicles[i]
-			vs.AllocatedKW *= ratio
-			soc[i] += vs.AllocatedKW * dtHours / capacityKWh
-			vs.Soc = soc[i]
-			vs.EnergyNeeded = max(0, (targetSoc-soc[i])*capacityKWh)
-			s.TotalAllocated += vs.AllocatedKW
-		}
-		day = append(day, s)
-	}
-	return cfg, day
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel() // arrête les goroutines des agents
+	sim.Run(ctx)
+	return cfg, day, nil
 }
 
 func main() {
-	cfg, day := fakeDay(1)
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal")
+	flag.Parse()
+
+	cfg, day, err := realDay(*policyName)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	http.Handle("/", http.FileServer(http.Dir("web")))
 
