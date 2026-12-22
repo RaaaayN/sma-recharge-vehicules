@@ -49,7 +49,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 }
 
 // chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
-func chooseFleet(name string, e *env.Environment) []*agt.Vehicle {
+func chooseFleet(name string, n int, seed uint64, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
 		if err != nil {
@@ -59,15 +59,18 @@ func chooseFleet(name string, e *env.Environment) []*agt.Vehicle {
 		if err != nil {
 			log.Fatal(err)
 		}
-		return simu.BuildFleet(pool.Sample(config.NbVehicles, config.Seed), e)
+		return simu.BuildFleet(pool.Sample(n, seed), e)
 	}
-	return simu.GenerateFleet(config.NbVehicles, config.Seed, e)
+	return simu.GenerateFleet(n, seed, e)
 }
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
 	fleetName := flag.String("fleet", "random", "random (flotte aléatoire) ou acn (vraies sessions ACN-Data)")
+	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
+	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
+	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
 	flag.Parse()
 
 	policy, err := choosePolicy(*policyName)
@@ -76,12 +79,13 @@ func main() {
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
 	}
 
-	chargers := env.NewACChargers(config.NbChargers) // on crée le bonnombre de bornes
-	e := env.NewEnvironment(chargers)                // on crée l'environnement avec les bornes
-	vehicles := chooseFleet(*fleetName, e)           // on génère la flotte de véhicules
+	chargers := env.NewACChargers(config.NbChargers)  // on crée le bonnombre de bornes
+	e := env.NewEnvironment(chargers)                 // on crée l'environnement avec les bornes
+	vehicles := chooseFleet(*fleetName, *n, *seed, e) // on génère la flotte de véhicules
 	e.SetVehicles(vehicles)
 
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies
+	pm.MaxSitePowerKW = *pSite                                   // plafond choisi en ligne de commande
 
 	// lancement de  la simulation
 	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
@@ -90,7 +94,7 @@ func main() {
 	sim.Run(ctx)
 
 	// affichage des résultats de la simulation
-	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), config.MaxSitePowerKW, config.NbChargers, config.NbVehicles)
+	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), *pSite, config.NbChargers, len(vehicles))
 	fmt.Println("Heure  Prix (€/kWh)  Puissance (kW)  Branchés")
 
 	tickHours := float64(config.TickMinutes) / 60.0
