@@ -1,13 +1,19 @@
 // ============================================================================
 // FICHIER : cmd/simulation/main.go
 // RÔLE : Construit le système multi-agents (environnement, bornes,
-//        véhicules, manager), lance une journée de simulation avec la politique
-//        choisie en ligne de commande, puis affiche un résumé.
+//
+//	véhicules, manager), lance une journée de simulation avec la politique
+//	et le scénario choisis en ligne de commande, puis affiche un résumé.
+//
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix (voir README)
 // EXEMPLES :
-//   go run ./cmd/simulation -policy=edf
-//   go run ./cmd/simulation -policy=market
+//
+//	go run ./cmd/simulation -policy=edf
+//	go run ./cmd/simulation -policy=market -fleet=acn
+//	go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60
+//	go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15
+//
 // ============================================================================
-
 package main
 
 import (
@@ -49,7 +55,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 }
 
 // chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
-func chooseFleet(name string, n int, seed uint64, e *env.Environment) []*agt.Vehicle {
+func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
 		if err != nil {
@@ -58,6 +64,18 @@ func chooseFleet(name string, n int, seed uint64, e *env.Environment) []*agt.Veh
 		pool, err := simu.NewPool(sessions)
 		if err != nil {
 			log.Fatal(err)
+		}
+		if mix != "" { // part de chaque profil dans la flotte
+			var urgent, navetteur, flexible float64
+
+			// on lit les 3 nombres séparés par des virgules et on les range dans les 3 variables
+			_, err := fmt.Sscanf(mix, "%g,%g,%g", &urgent, &navetteur, &flexible)
+			if err != nil {
+				log.Fatalf("-mix invalide (%v) : il faut 3 nombres, Urgent,Navetteur,Flexible, ex. 60,25,15", err)
+			}
+
+			// on remplace les parts par défaut, dans l'ordre des profils
+			pool.Hyp.Weights = [simu.NbProfiles]float64{urgent, navetteur, flexible}
 		}
 		return simu.BuildFleet(pool.Sample(n, seed), e)
 	}
@@ -71,6 +89,7 @@ func main() {
 	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
 	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
+	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
 	flag.Parse()
 
 	policy, err := choosePolicy(*policyName)
@@ -79,9 +98,9 @@ func main() {
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
 	}
 
-	chargers := env.NewACChargers(config.NbChargers)  // on crée le bonnombre de bornes
-	e := env.NewEnvironment(chargers)                 // on crée l'environnement avec les bornes
-	vehicles := chooseFleet(*fleetName, *n, *seed, e) // on génère la flotte de véhicules
+	chargers := env.NewACChargers(config.NbChargers)        // on crée le bonnombre de bornes
+	e := env.NewEnvironment(chargers)                       // on crée l'environnement avec les bornes
+	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, e) // on génère la flotte de véhicules
 	e.SetVehicles(vehicles)
 
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies

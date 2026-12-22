@@ -20,6 +20,7 @@ Pour lancer la simulation sur cette flotte (depuis la racine du dépôt) :
 ```bash
 go run ./cmd/simulation -policy=edf -fleet=acn   # flotte ACN
 ```
+(voir le README pour les différentes options)
 
 La simulation ne lit pas `flotte_acn.csv` : elle refait le tirage et le garde en mémoire à partir de `data/sessions_acn.csv` avec la même graine, donc ce sont les mêmes véhicules.
 
