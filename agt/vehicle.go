@@ -186,7 +186,9 @@ func (v *Vehicle) Deliberate() {
 
 	case ProposePrice:
 		v.requestedPower = v.ComputeRequestedPower(v.perceivedTick, v.lastMessage.Value)
-		v.answer = strategies.EVState{MaxPowerKW: v.requestedPower}
+		// la voiture envoie sa fiche complète parce qu'on va en avoir besoin pour la stratégie hybride
+		v.answer = v.DeclareNeed()
+		v.answer.MaxPowerKW = v.requestedPower // puissance demandée mise à jour dans la fiche
 		v.nextAction = actionRequestPower
 
 	case AskNeed:

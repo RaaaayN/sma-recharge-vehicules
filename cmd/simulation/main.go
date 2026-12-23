@@ -7,13 +7,12 @@
 //
 // OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix (voir README)
 // EXEMPLES :
-//
-//	go run ./cmd/simulation -policy=edf
-//	go run ./cmd/simulation -policy=market -fleet=acn
-//	go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60
-//	go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15
-//
-// ============================================================================
+//   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
+//   go run ./cmd/simulation -policy=market       (pricing)
+//   go run ./cmd/simulation -policy=hybrid-edf   (pricing, puis EDF au prix max)
+//   go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60 (EDF, flotte ACN, site 25 kW, 60 véhicules)
+//   go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15 (FCFS, flotte ACN avec 60 % Urgent, 25 % Navetteur, 15 % Flexible)
+
 package main
 
 import (
@@ -22,6 +21,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"sma/agt"
 	"sma/config"
@@ -31,27 +31,50 @@ import (
 	"sma/strategies"
 )
 
-// fonction qui permet de choisir une des stratégies de recharge en fonction de l'argument donnée en ligne de commande
-func choosePolicy(name string) (agt.ChargingPolicy, error) {
-	price := config.FixedPriceEurKWh
-	minKW := 1.4
+// chooseStrategy renvoie la stratégie de répartition de puissance à prix fixe correspondant au nom donné
+func chooseStrategy(name string) (strategies.PowerStrategy, error) {
+	minKW := config.MinChargerPowerKW
 	tickHours := float64(config.TickMinutes) / 60.0
 
 	switch name {
-	case "market": // pricing
-		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
-	case "fcfs": // prix fixe + premier arrivé premier servi
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.FCFS{MinKW: minKW}}, nil
-	case "edf": // prix fixe + départ le plus proche d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EDF{MinKW: minKW}}, nil
-	case "llf": // prix fixe + plus petite laxité d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LLF{TickHours: tickHours, MinKW: minKW}}, nil
-	case "lowsoc": // prix fixe + batterie la plus vide d'abord
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.LowestSoCFirst{MinKW: minKW}}, nil
-	case "equal": // prix fixe + partage équitable
-		return agt.FixedPricePolicy{Price: price, Strategy: strategies.EqualShare{}}, nil
+	case "fcfs": // premier arrivé premier servi
+		return strategies.FCFS{MinKW: minKW}, nil
+	case "edf": // départ le plus proche d'abord
+		return strategies.EDF{MinKW: minKW}, nil
+	case "llf": // plus petite laxité d'abord
+		return strategies.LLF{TickHours: tickHours, MinKW: minKW}, nil
+	case "lowsoc": // batterie la plus vide d'abord
+		return strategies.LowestSoCFirst{MinKW: minKW}, nil
+	case "equal": // partage équitable
+		return strategies.EqualShare{}, nil
 	}
-	return nil, fmt.Errorf("politique inconnue : %q", name)
+	return nil, fmt.Errorf("stratégie inconnue : %q", name)
+}
+
+// choosePolicy renvoie la politique de recharge correspondant à l'argument en ligne de commande :
+//   - "market" : pricing seul
+//   - "hybrid-<strat>" : pricing, puis la stratégie <strat> si le prix max est atteint
+//   - "<strat>" : prix fixe + la stratégie <strat>
+func choosePolicy(name string) (agt.ChargingPolicy, error) {
+	if name == "market" {
+		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
+	}
+
+	// si le nom commence par "hybrid-", on garde la suite (ex : "edf") comme nom de stratégie
+	if strategyName, isHybrid := strings.CutPrefix(name, "hybrid-"); isHybrid {
+		strategy, err := chooseStrategy(strategyName)
+		if err != nil {
+			return nil, err
+		}
+		return agt.HybridPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket, Strategy: strategy}, nil
+	}
+
+	// sinon : prix fixe + stratégie
+	strategy, err := chooseStrategy(name)
+	if err != nil {
+		return nil, err
+	}
+	return agt.FixedPricePolicy{Price: config.FixedPriceEurKWh, Strategy: strategy}, nil
 }
 
 // chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
@@ -84,12 +107,13 @@ func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
-	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
 	fleetName := flag.String("fleet", "random", "random (flotte aléatoire) ou acn (vraies sessions ACN-Data)")
 	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
 	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
 	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
+
 	flag.Parse()
 
 	policy, err := choosePolicy(*policyName)
@@ -128,16 +152,7 @@ func main() {
 		}
 	}
 
-	// résumé qui précise combien de véhicules ont atteint leur objectif de charge
-	reached := 0
-	for _, v := range vehicles {
-		if v.CurrentSoC >= v.TargetSoC-0.01 { // tolérance de 1 % pour les arrondis
-			reached++
-		}
-	}
-
 	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
-	fmt.Printf("Véhicules ayant atteint leur objectif : %d / %d\n", reached, len(vehicles))
 
 	// métriques de satisfaction
 	ds := make([]stats.Departure, 0, len(vehicles))
