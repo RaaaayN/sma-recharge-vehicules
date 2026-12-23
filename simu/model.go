@@ -78,6 +78,7 @@ type Hypotheses struct {
 	Alpha     [2]float64          // alpha, peur de la panne: [min, max] (batterie presque vide : le conducteur paie plus)
 	Beta      [2]float64          // beta, pression du temps : [min, max] (peu de temps pour charger : il paie plus)
 	Gamma     [2]float64          // gamma, part du prix max sous laquelle le prix lui paraît "bon marché" : [min, max]
+	MinShare  [NbProfiles]float64 // E_min = MinShare × E_cible : part de l'énergie voulue sous laquelle l'usager ne peut pas repartir
 }
 
 // DefaultHypotheses renvoie nos hypothèses par défaut : celles qu'on utilise tant qu'on n'en change
@@ -98,6 +99,7 @@ func DefaultHypotheses() Hypotheses {
 		Alpha:     [2]float64{0.5, 1.5},
 		Beta:      [2]float64{0.5, 1.5},
 		Gamma:     [2]float64{0.3, 0.7},
+		MinShare:  [NbProfiles]float64{0.8, 0.6, 0.4}, // Urgent, Navetteur, Flexible
 	}
 }
 

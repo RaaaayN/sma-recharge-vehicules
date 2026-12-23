@@ -15,6 +15,15 @@ go run ./cmd/fit -n 50 -seed 7                       # autre taille ou autre gra
 
 Par défaut : 30 véhicules, graine 42, résultat dans `data/flotte_acn.csv`. La même graine donne les mêmes véhicules.
 
+Pour lancer la simulation sur cette flotte (depuis la racine du dépôt) :
+
+```bash
+go run ./cmd/simulation -policy=edf -fleet=acn   # flotte ACN
+```
+(voir le README pour les différentes options)
+
+La simulation ne lit pas `flotte_acn.csv` : elle refait le tirage et le garde en mémoire à partir de `data/sessions_acn.csv` avec la même graine, donc ce sont les mêmes véhicules.
+
 ## 3. Source
 
 [ACN-Data](https://ev.caltech.edu/dataset) : sessions de recharge publiques du parking de Caltech. Export utilisé : du 02/09/2019 au 22/11/2019, assez de semaines pour être représentatif, et avant 2020 pour éviter les effets du Covid. L'export brut n'est pas versionné dans notre Github, seulement les sessions nettoyées.
@@ -67,18 +76,20 @@ ACN ne contient que l'arrivée, le départ et l'énergie. Le reste est choisi pa
 | Batteries : 40, 52, 60, 75 kWh (30, 30, 25, 15 %), chargeur 7,4 ou 11 kW | citadines, compactes, berlines, SUV |
 | SoC voulu : 80 à 90 % | on charge rarement à 100 % au quotidien |
 | α et β : 0,5 à 1,5 ; γ : 0,3 à 0,7 | le prix maximum accepté reste entre le prix à domicile (0,17 €/kWh) et environ le double |
+| E_min : 80 % (Urgent), 60 % (Navetteur), 40 % (Flexible) de l'énergie voulue | minimum acceptable pour repartir |
+| Budget et poids de satisfaction | Urgent : budget 0,40-0,60 €/kWh, attente très pénalisée. Flexible : 0,15-0,22 €/kWh, coût très pénalisé. Navetteur entre les deux. Mêmes valeurs que la flotte aléatoire (`simu/profile.go`)  |
 
 ## 8. Résultat (30 véhicules, graine 42)
 
 | Profil | n | Arrivée moy. | Séjour moy. | Besoin moy. | SoC à l'arrivée |
 |---|---|---|---|---|---|
-| Urgent | 8 | 10,3 h | 2,8 h | 10,1 kWh | 70 % |
-| Navetteur | 15 | 10,4 h | 6,7 h | 11,6 kWh | 65 % |
-| Flexible | 7 | 10,6 h | 7,3 h | 3,4 kWh | 77 % |
+| Urgent | 8 | 10,3 h | 2,8 h | 10,1 kWh | 69 % |
+| Navetteur | 15 | 10,4 h | 6,7 h | 11,6 kWh | 61 % |
+| Flexible | 7 | 10,6 h | 7,3 h | 3,4 kWh | 76 % |
 
 La flotte dépasse-t-elle la puissance du site ? `PeakDemandKW` calcule la demande si chaque voiture chargeait à fond. Elle monte à 74 kW, au-dessus du plafond de 40 kW pendant 160 min : les stratégies ont bien un pic à se partager.
 
-Colonnes de `data/flotte_acn.csv` : `id`, `profil`, arrivée et départ (en ticks et en heures), `capacite_kwh`, `puissance_max_kw`, `soc_arrivee`, `soc_cible`, `energie_kwh`, `alpha`, `beta`, `gamma`.
+Colonnes de `data/flotte_acn.csv` : `id`, `profil`, arrivée et départ (en ticks et en heures), `capacite_kwh`, `puissance_max_kw`, `soc_arrivee`, `soc_cible`, `energie_kwh`, `alpha`, `beta`, `gamma`, puis pour les métriques de satisfaction : `emin_kwh` (E_min), `budget_eur_kwh` (prix jugé acceptable), `w_attente`, `w_cout`, `w_depart` (poids des pénalités).
 
 ## 9. Références
 
