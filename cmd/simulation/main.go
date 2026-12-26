@@ -5,7 +5,7 @@
 //	véhicules, manager), lance une journée de simulation avec la politique
 //	et le scénario choisis en ligne de commande, puis affiche un résumé.
 //
-// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix (voir README)
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix, -liars, -lie (voir README)
 // EXEMPLES :
 //   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
 //   go run ./cmd/simulation -policy=market       (pricing)
@@ -105,6 +105,15 @@ func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment
 	return simu.GenerateFleet(n, seed, e)
 }
 
+// printGroup affiche la satisfaction et l'échec critique d'un groupe de véhicules
+func printGroup(name string, ds []stats.Departure) {
+	if len(ds) == 0 {
+		return
+	}
+	s := stats.Summarize(ds)
+	fmt.Printf("%s, %d véhicules : satisfaction %.2f | échec critique %.0f %%\n", name, len(ds), s.MeanScore, s.CriticalRate*100)
+}
+
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
@@ -113,6 +122,8 @@ func main() {
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
 	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
 	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
+	liarShare := flag.Float64("liars", 0, "part des usagers qui annoncent un départ plus tôt que le vrai (0 à 1)")
+	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
 
 	flag.Parse()
 
@@ -122,9 +133,10 @@ func main() {
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
 	}
 
-	chargers := env.NewACChargers(config.NbChargers)        // on crée le bonnombre de bornes
-	e := env.NewEnvironment(chargers)                       // on crée l'environnement avec les bornes
-	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, e) // on génère la flotte de véhicules
+	chargers := env.NewACChargers(config.NbChargers)                                            // on crée le bonnombre de bornes
+	e := env.NewEnvironment(chargers)                                                           // on crée l'environnement avec les bornes
+	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, e)                                     // on génère la flotte de véhicules
+	isLiar := simu.MakeLiars(vehicles, *liarShare, int(*lieHours*60/config.TickMinutes), *seed) // on tire au hasard les menteurs et on avance leur départ annoncé. on convertit lie qui est en heures en ticks
 	e.SetVehicles(vehicles)
 
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies
@@ -182,5 +194,20 @@ func main() {
 	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
 	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
 	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+
+	// comparaison entre les menteurs et les honnêtes
+	if *liarShare > 0 {
+		var liars, honest []stats.Departure
+		for i, d := range ds {
+			if isLiar[i] {
+				liars = append(liars, d)
+			} else {
+				honest = append(honest, d)
+			}
+		}
+		fmt.Println()
+		printGroup(fmt.Sprintf("Menteurs (départ annoncé %.1f h plus tôt)", *lieHours), liars)
+		printGroup("Honnêtes", honest)
+	}
 
 }
