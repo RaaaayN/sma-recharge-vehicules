@@ -91,7 +91,7 @@ func Summarize(ds []Departure) Summary {
 		target := math.Max(d.TargetKWh, d.MinKWh)
 
 		// est ce que l'on a atteint l'objectif
-		if d.ReceivedKWh >= target {
+		if d.ReceivedKWh >= target-0.02 { // tolérance de 20 Wh : un véhicule se débranche dès qu'il lui manque moins de 0,01 kW
 			reached++
 		}
 

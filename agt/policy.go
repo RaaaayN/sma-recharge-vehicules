@@ -11,6 +11,7 @@
 // 1. Interface ChargingPolicy
 // 2. MarketPolicy     : tâtonnement walrasien (logique déplacée ici)
 // 3. FixedPricePolicy : prix fixe + une stratégie de répartition (FCFS, EDF, LLF...)
+// 4. HybridPolicy     : marché, puis une stratégie de répartition si le prix max est atteint
 // ============================================================================
 
 package agt
@@ -86,4 +87,48 @@ func (f FixedPricePolicy) FirstPrice(base float64) float64 {
 
 func (f FixedPricePolicy) Decide(tick int, price, pSiteKW float64, answers []strategies.EVState) (done bool, nextPrice float64, alloc map[int]float64) {
 	return true, price, f.Strategy.Allocate(tick, pSiteKW, answers) // on alloue la puissance selon la stratégie choisie
+}
+
+// stratégie hybride : on commence par un marché walrasien, puis si le prix max est atteint on applique une stratégie de répartition de puissance
+type HybridPolicy struct {
+	PriceStep float64 // mêmes variables que pour le marché walrasien
+	MaxPrice  float64
+	Strategy  strategies.PowerStrategy // utilisée seulement au prix max
+}
+
+func (h HybridPolicy) Name() string {
+	return "Hybride : marché, puis " + h.Strategy.Name() + " au prix max"
+}
+
+func (h HybridPolicy) Question() MessageType {
+	return ProposePrice
+}
+
+func (h HybridPolicy) FirstPrice(base float64) float64 {
+	return base
+}
+
+func (h HybridPolicy) Decide(tick int, price, pSiteKW float64, answers []strategies.EVState) (bool, float64, map[int]float64) {
+	// demande totale au prix proposé
+	total := 0.0
+	for _, a := range answers {
+		total += a.MaxPowerKW
+	}
+
+	// cas 1 : la demande tient sous P_site -> chacun reçoit ce qu'il demande (comme le marché)
+	if total <= pSiteKW {
+		alloc := make(map[int]float64)
+		for _, a := range answers {
+			alloc[a.ID] = a.MaxPowerKW
+		}
+		return true, price, alloc
+	}
+
+	// cas 2 : prix max atteint mais demande encore trop forte -> la stratégie tranche
+	if price >= h.MaxPrice {
+		return true, price, h.Strategy.Allocate(tick, pSiteKW, answers)
+	}
+
+	// cas 3 : le prix peut encore monter -> nouveau tour de marché
+	return false, math.Min(h.MaxPrice, price+h.PriceStep), nil
 }

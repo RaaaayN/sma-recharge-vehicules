@@ -1,12 +1,17 @@
 // ============================================================================
 // FICHIER : cmd/simulation/main.go
 // RÔLE : Construit le système multi-agents (environnement, bornes,
-//        véhicules, manager), lance une journée de simulation avec la politique
-//        choisie en ligne de commande, puis affiche un résumé.
+//
+//	véhicules, manager), lance une journée de simulation avec la politique
+//	et le scénario choisis en ligne de commande, puis affiche un résumé.
+//
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix (voir README)
 // EXEMPLES :
-//   go run ./cmd/simulation -policy=edf
-//   go run ./cmd/simulation -policy=market
-// ============================================================================
+//   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
+//   go run ./cmd/simulation -policy=market       (pricing)
+//   go run ./cmd/simulation -policy=hybrid-edf   (pricing, puis EDF au prix max)
+//   go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60 (EDF, flotte ACN, site 25 kW, 60 véhicules)
+//   go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15 (FCFS, flotte ACN avec 60 % Urgent, 25 % Navetteur, 15 % Flexible)
 
 package main
 
@@ -14,32 +19,116 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log"
 	"os"
+	"strings"
 
 	"sma/agt"
 	"sma/config"
 	"sma/env"
 	"sma/simu"
 	"sma/stats"
+	"sma/strategies"
 )
+
+// chooseStrategy renvoie la stratégie de répartition de puissance à prix fixe correspondant au nom donné
+func chooseStrategy(name string) (strategies.PowerStrategy, error) {
+	minKW := config.MinChargerPowerKW
+	tickHours := float64(config.TickMinutes) / 60.0
+
+	switch name {
+	case "fcfs": // premier arrivé premier servi
+		return strategies.FCFS{MinKW: minKW}, nil
+	case "edf": // départ le plus proche d'abord
+		return strategies.EDF{MinKW: minKW}, nil
+	case "llf": // plus petite laxité d'abord
+		return strategies.LLF{TickHours: tickHours, MinKW: minKW}, nil
+	case "lowsoc": // batterie la plus vide d'abord
+		return strategies.LowestSoCFirst{MinKW: minKW}, nil
+	case "equal": // partage équitable
+		return strategies.EqualShare{}, nil
+	}
+	return nil, fmt.Errorf("stratégie inconnue : %q", name)
+}
+
+// choosePolicy renvoie la politique de recharge correspondant à l'argument en ligne de commande :
+//   - "market" : pricing seul
+//   - "hybrid-<strat>" : pricing, puis la stratégie <strat> si le prix max est atteint
+//   - "<strat>" : prix fixe + la stratégie <strat>
+func choosePolicy(name string) (agt.ChargingPolicy, error) {
+	if name == "market" {
+		return agt.MarketPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket}, nil
+	}
+
+	// si le nom commence par "hybrid-", on garde la suite (ex : "edf") comme nom de stratégie
+	if strategyName, isHybrid := strings.CutPrefix(name, "hybrid-"); isHybrid {
+		strategy, err := chooseStrategy(strategyName)
+		if err != nil {
+			return nil, err
+		}
+		return agt.HybridPolicy{PriceStep: config.PriceStep, MaxPrice: config.MaxPriceMarket, Strategy: strategy}, nil
+	}
+
+	// sinon : prix fixe + stratégie
+	strategy, err := chooseStrategy(name)
+	if err != nil {
+		return nil, err
+	}
+	return agt.FixedPricePolicy{Price: config.FixedPriceEurKWh, Strategy: strategy}, nil
+}
+
+// chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
+func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment) []*agt.Vehicle {
+	if name == "acn" {
+		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
+		if err != nil {
+			log.Fatal(err) // si le fichier n'existe pas, on ne peut pas tirer la flotte ACN
+		}
+		pool, err := simu.NewPool(sessions)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if mix != "" { // part de chaque profil dans la flotte
+			var urgent, navetteur, flexible float64
+
+			// on lit les 3 nombres séparés par des virgules et on les range dans les 3 variables
+			_, err := fmt.Sscanf(mix, "%g,%g,%g", &urgent, &navetteur, &flexible)
+			if err != nil {
+				log.Fatalf("-mix invalide (%v) : il faut 3 nombres, Urgent,Navetteur,Flexible, ex. 60,25,15", err)
+			}
+
+			// on remplace les parts par défaut, dans l'ordre des profils
+			pool.Hyp.Weights = [simu.NbProfiles]float64{urgent, navetteur, flexible}
+		}
+		return simu.BuildFleet(pool.Sample(n, seed), e)
+	}
+	return simu.GenerateFleet(n, seed, e)
+}
 
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
-	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal") // market est la stratégie par défaut si aucun argument n'est donné
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
+	fleetName := flag.String("fleet", "random", "random (flotte aléatoire) ou acn (vraies sessions ACN-Data)")
+	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
+	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
+	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
+	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
+
 	flag.Parse()
 
-	policy, err := simu.ChoosePolicy(*policyName)
+	policy, err := choosePolicy(*policyName)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
 	}
 
-	chargers := env.NewACChargers(config.NbChargers)                  // on crée le bonnombre de bornes
-	e := env.NewEnvironment(chargers)                                 // on crée l'environnement avec les bornes
-	vehicles := simu.GenerateFleet(config.NbVehicles, config.Seed, e) // on génère la flotte de véhicules
+	chargers := env.NewACChargers(config.NbChargers)        // on crée le bonnombre de bornes
+	e := env.NewEnvironment(chargers)                       // on crée l'environnement avec les bornes
+	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, e) // on génère la flotte de véhicules
 	e.SetVehicles(vehicles)
 
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies
+	pm.MaxSitePowerKW = *pSite                                   // plafond choisi en ligne de commande
 
 	// lancement de  la simulation
 	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
@@ -48,7 +137,7 @@ func main() {
 	sim.Run(ctx)
 
 	// affichage des résultats de la simulation
-	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), config.MaxSitePowerKW, config.NbChargers, config.NbVehicles)
+	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), *pSite, config.NbChargers, len(vehicles))
 	fmt.Println("Heure  Prix (€/kWh)  Puissance (kW)  Branchés")
 
 	tickHours := float64(config.TickMinutes) / 60.0
@@ -63,23 +152,32 @@ func main() {
 		}
 	}
 
-	// résumé qui précise combien de véhicules ont atteint leur objectif de charge
-	reached := 0
+	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
+
+	// métriques de satisfaction
+	ds := make([]stats.Departure, 0, len(vehicles))
 	for _, v := range vehicles {
-		if v.CurrentSoC >= v.TargetSoC-0.01 { // tolérance de 1 % pour les arrondis
-			reached++
+		target := (v.TargetSoC - v.ArrivalSoC) * v.BatteryCapacity
+		stay := v.DepartTick - v.ArrivalTick
+		wait := stay // jamais chargé : il a attendu tout son séjour
+		if v.FirstChargeTick >= 0 {
+			wait = v.FirstChargeTick - v.ArrivalTick
 		}
+		ds = append(ds, stats.Departure{
+			ReceivedKWh: v.ReceivedKWh,
+			TargetKWh:   target,
+			MinKWh:      v.MinKWh,
+			WaitTicks:   wait,
+			StayTicks:   stay,
+			Paid:        v.PaidEur,
+			Budget:      v.BudgetEurKWh * target, // budget total : prix acceptable x énergie voulue
+			WWait:       v.WWait,
+			WCost:       v.WCost,
+			WDepart:     v.WDepart, // personne ne part en retard aujourd'hui
+		})
 	}
 
-	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
-	fmt.Printf("Véhicules ayant atteint leur objectif : %d / %d\n", reached, len(vehicles))
-
-	// métriques de satisfaction
-	// métriques de satisfaction
-	ds := simu.Departures(vehicles)
-
 	s := stats.Summarize(ds)
-
 	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
 	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
 	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
