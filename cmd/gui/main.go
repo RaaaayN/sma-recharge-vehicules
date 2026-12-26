@@ -1,6 +1,6 @@
-// Serveur web du dashboard, alimenté par des données factices.
-// À remplacer par la vraie simulation quand elle tournera.
-// À lancer depuis la racine du dépôt : go run ./cmd/simu
+// Serveur web du dashboard, alimenté par la vraie simulation.
+// À lancer depuis la racine du dépôt : go run ./cmd/gui -policy=hybrid-edf -fleet=acn
+// Mêmes options que cmd/simulation : -policy, -fleet, -psite, -n, -seed, -mix.
 package main
 
 import (
@@ -24,20 +24,21 @@ const (
 )
 
 // realDay joue une journée complète avec la vraie simulation et garde une photo par tick.
-func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, stats.Summary, error) {
-	policy, err := simu.ChoosePolicy(policyName)
+func realDay(policyName, fleetName string, n int, seed uint64, mix string, pSite float64) (env.SimConfig, []env.TickSnapshot, stats.Summary, error) {
+	policy, err := choosePolicy(policyName)
 	if err != nil {
 		return env.SimConfig{}, nil, stats.Summary{}, err
 	}
 
 	chargers := env.NewACChargers(config.NbChargers)
 	e := env.NewEnvironment(chargers)
-	vehicles := simu.GenerateFleet(config.NbVehicles, config.Seed, e)
+	vehicles := chooseFleet(fleetName, n, seed, mix, e)
 	e.SetVehicles(vehicles)
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy)
+	pm.MaxSitePowerKW = pSite
 
 	cfg := env.SimConfig{
-		Seed: int64(config.Seed), Strategy: policy.Name(),
+		Seed: int64(seed), Strategy: policy.Name(),
 		Ticks: ticksPerDay, MinutesPerTick: config.TickMinutes,
 	}
 	for _, v := range vehicles {
@@ -50,7 +51,10 @@ func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, stats.Summar
 
 	var day []env.TickSnapshot
 	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
-	sim.OnTick = func(s env.TickSnapshot) { day = append(day, s) }
+	sim.OnTick = func(s env.TickSnapshot) {
+		s.PSite = pSite // la photo contient la limite par défaut : on met celle choisie
+		day = append(day, s)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // arrête les goroutines des agents
@@ -60,10 +64,15 @@ func realDay(policyName string) (env.SimConfig, []env.TickSnapshot, stats.Summar
 }
 
 func main() {
-	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc ou equal")
+	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal ou hybrid-<stratégie>")
+	fleetName := flag.String("fleet", "random", "random ou acn")
+	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
+	n := flag.Int("n", config.NbVehicles, "nombre de véhicules")
+	seed := flag.Uint64("seed", config.Seed, "graine")
+	mix := flag.String("mix", "", "flotte acn : parts Urgent,Navetteur,Flexible, ex. 60,25,15")
 	flag.Parse()
 
-	cfg, day, summary, err := realDay(*policyName)
+	cfg, day, summary, err := realDay(*policyName, *fleetName, *n, *seed, *mix, *pSite)
 	if err != nil {
 		log.Fatal(err)
 	}
