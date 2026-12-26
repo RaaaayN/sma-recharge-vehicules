@@ -23,6 +23,22 @@ const priceChart = lineChart('priceChart', '€/kWh', [{ label: 'Prix (€/kWh)'
 let peak = 0;
 let overloads = 0;
 
+
+async function showSummary() {
+  const m = await (await fetch('/summary')).json();
+  $('targetRate').textContent = `${(m.TargetRate * 100).toFixed(0)} %`;
+  $('criticalRate').textContent = `${(m.CriticalRate * 100).toFixed(0)} %`;
+  $('meanScore').textContent = m.MeanScore.toFixed(2);
+  $('p10Score').textContent = m.P10Score.toFixed(2);
+  $('jain').textContent = m.Jain.toFixed(2);
+  $('satSection').hidden = false;
+}
+
+
+
+
+
+
 async function main() {
   const cfg = await (await fetch('/config')).json();
   $('status').textContent = `${cfg.Strategy} · ${cfg.Ticks} ticks de ${cfg.MinutesPerTick} min`;
@@ -50,9 +66,17 @@ async function main() {
       `<td>${v.AllocatedKW.toFixed(1)}</td><td>${v.EnergyNeeded.toFixed(1)}</td></tr>`
     ).join('');
 
-    if (s.T >= cfg.Ticks - 1) { es.close(); $('status').textContent += ' · terminé'; }
+    if (s.T >= cfg.Ticks - 1) {
+      es.close();
+      $('status').textContent += ' · terminé';
+      showSummary();
+    }
   };
   es.onerror = () => { es.close(); $('status').textContent = 'Connexion perdue, recharge la page'; };
 }
+
+
+
+
 
 main();
