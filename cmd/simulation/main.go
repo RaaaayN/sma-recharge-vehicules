@@ -5,7 +5,7 @@
 //	véhicules, manager), lance une journée de simulation avec la politique
 //	et le scénario choisis en ligne de commande, puis affiche un résumé.
 //
-// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix, -liars, -lie, -liewtp (voir README)
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix, -liars, -lie, -liewtp, -declared (voir README)
 // EXEMPLES :
 //   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
 //   go run ./cmd/simulation -policy=market       (pricing)
@@ -78,7 +78,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 }
 
 // chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
-func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment) []*agt.Vehicle {
+func chooseFleet(name string, n int, seed uint64, mix string, acnDeparture bool, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
 		if err != nil {
@@ -100,7 +100,7 @@ func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment
 			// on remplace les parts par défaut, dans l'ordre des profils
 			pool.Hyp.Weights = [simu.NbProfiles]float64{urgent, navetteur, flexible}
 		}
-		return simu.BuildFleet(pool.Sample(n, seed), e)
+		return simu.BuildFleet(pool.Sample(n, seed), acnDeparture, e)
 	}
 	return simu.GenerateFleet(n, seed, e)
 }
@@ -130,8 +130,14 @@ func main() {
 	liarShare := flag.Float64("liars", 0, "part des usagers qui mentent au manager (0 à 1) avec -lie et -liewtp")
 	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
 	lieWTP := flag.Float64("liewtp", 1, "les menteurs répondent au marché comme si leur prix max était multiplié par ce facteur (1 : ils disent la vérité)")
+	declared := flag.String("declared", "vrai", "départ annoncé par les usagers honnêtes : vrai (leur vrai départ) ou acn (celui saisi dans ACN-Data)")
 
 	flag.Parse()
+
+	if *declared != "vrai" && (*declared != "acn" || *fleetName != "acn") {
+		fmt.Println("-declared : vrai, ou acn avec -fleet=acn")
+		os.Exit(1) // si l'argument -declared est acn mais que la flotte n'est pas acn, soulève une erreur
+	}
 
 	policy, err := choosePolicy(*policyName)
 	if err != nil {
@@ -141,7 +147,7 @@ func main() {
 
 	chargers := env.NewACChargers(config.NbChargers)                                                     // on crée le bonnombre de bornes
 	e := env.NewEnvironment(chargers)                                                                    // on crée l'environnement avec les bornes
-	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, e)                                              // on génère la flotte de véhicules
+	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e)                          // on génère la flotte de véhicules                                        // on génère la flotte de véhicules
 	isLiar := simu.MakeLiars(vehicles, *liarShare, int(*lieHours*60/config.TickMinutes), *lieWTP, *seed) // on tire au hasard les menteurs (départ annoncé et WTP)
 	e.SetVehicles(vehicles)
 

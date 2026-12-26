@@ -28,7 +28,7 @@ La simulation ne lit pas `flotte_acn.csv` : elle refait le tirage et le garde en
 
 [ACN-Data](https://ev.caltech.edu/dataset) : sessions de recharge publiques du parking de Caltech. Export utilisé : du 02/09/2019 au 22/11/2019, assez de semaines pour être représentatif, et avant 2020 pour éviter les effets du Covid. L'export brut n'est pas versionné dans notre Github, seulement les sessions nettoyées.
 
-On utilise 3 champs par session : `connectionTime`, `disconnectTime` et `kWhDelivered`.
+On utilise 4 champs par session : `connectionTime`, `disconnectTime`, `kWhDelivered` et `requestedDeparture` (dans `userInputs`), l'heure de départ que l'usager a annoncée.
 
 ## 4. Nettoyage (`simu/fit.go`)
 
@@ -42,7 +42,7 @@ Les heures d'ACN sont en UTC : on les convertit en heure de Californie, car ce q
 | samedi ou dimanche | on simule un jour de semaine |
 | départ un autre jour que l'arrivée | la simulation dure une journée |
 
-Il reste **1 752 sessions**, écrites dans `data/sessions_acn.csv` (arrivée, séjour, énergie).
+Il reste **1 752 sessions**, écrites dans `data/sessions_acn.csv` (arrivée, séjour, énergie, séjour prévu). Le séjour prévu vaut 0 si l'usager n'a rien saisi.
 
 ## 5. Les trois profils (`simu/model.go`)
 
@@ -58,7 +58,7 @@ On classe chaque session selon son **urgence μ** : la part du séjour qu'il fau
 
 1. Nombre de véhicules par profil selon les parts des hypothèses. Pour 30 véhicules : 8 Urgents, 15 Navetteurs, 7 Flexibles.
 2. Sessions tirées au hasard dans chaque profil, sans remise : deux véhicules ne viennent jamais de la même session.
-3. Créneau : arrivée et départ de la session, arrondis au pas de 10 min. La journée s'arrête à minuit.
+3. Créneau : arrivée et départ de la session, arrondis au pas de 10 min. La journée s'arrête à minuit. Le départ prévu est calculé de la même façon à partir du séjour prévu. Sans saisie, il est égal au vrai départ.
 4. SoC voulu tiré entre 80 et 90 %, puis une batterie assez grande pour avoir reçu l'énergie de la session sans descendre sous 5 %.
 5. SoC d'arrivée déduit : SoC voulu − énergie / capacité.
 6. α, β, γ tirés dans leurs intervalles.
@@ -89,7 +89,7 @@ ACN ne contient que l'arrivée, le départ et l'énergie. Le reste est choisi pa
 
 La flotte dépasse-t-elle la puissance du site ? `PeakDemandKW` calcule la demande si chaque voiture chargeait à fond. Elle monte à 74 kW, au-dessus du plafond de 40 kW pendant 160 min : les stratégies ont bien un pic à se partager.
 
-Colonnes de `data/flotte_acn.csv` : `id`, `profil`, arrivée et départ (en ticks et en heures), `capacite_kwh`, `puissance_max_kw`, `soc_arrivee`, `soc_cible`, `energie_kwh`, `alpha`, `beta`, `gamma`, puis pour les métriques de satisfaction : `emin_kwh` (E_min), `budget_eur_kwh` (prix jugé acceptable), `w_attente`, `w_cout`, `w_depart` (poids des pénalités).
+Colonnes de `data/flotte_acn.csv` : `id`, `profil`, arrivée et départ (en ticks et en heures), `capacite_kwh`, `puissance_max_kw`, `soc_arrivee`, `soc_cible`, `energie_kwh`, `alpha`, `beta`, `gamma`, puis pour les métriques de satisfaction : `emin_kwh` (E_min), `budget_eur_kwh` (prix jugé acceptable), `w_attente`, `w_cout`, `w_depart` (poids des pénalités), et enfin `depart_prevu_tick` et `depart_prevu_h` (départ annoncé dans ACN).
 
 ## 9. Références
 

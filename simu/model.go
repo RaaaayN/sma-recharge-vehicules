@@ -44,16 +44,17 @@ const (
 
 // Session est une vraie session de recharge d'ACN-Data, en heure locale du site.
 type Session struct {
-	ArrivalH  float64 // heure d'arrivée (entre 0 et 24)
-	DwellH    float64 // durée de branchement (h)
-	EnergyKWh float64 // énergie livrée (kWh)
+	ArrivalH      float64 // heure d'arrivée (entre 0 et 24)
+	StayH         float64 // durée de branchement (h)
+	EnergyKWh     float64 // énergie livrée (kWh)
+	DeclaredStayH float64 // durée de séjour annoncée par l'usager en se branchant (h), 0 s'il n'a rien saisi
 }
 
 // classify range une session dans un profil d'après son urgence,
 // P étant la puissance maximale d'une borne du parking.
 func classify(s Session) ProfileID {
-	mu := s.EnergyKWh / (config.MaxChargerPowerKW * s.DwellH)
-	if s.DwellH < shortStayH || mu >= urgentMu {
+	mu := s.EnergyKWh / (config.MaxChargerPowerKW * s.StayH)
+	if s.StayH < shortStayH || mu >= urgentMu {
 		return Urgent
 	}
 	if mu < flexibleMu {
