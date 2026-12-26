@@ -17,8 +17,9 @@ go run ./cmd/simulation -policy=edf -fleet=acn
 | `-n` | nombre de véhicules sur la journée | 30 |
 | `-seed` | graine (même graine = mêmes véhicules) | 42 |
 | `-mix` | flotte `acn` : parts Urgent,Navetteur,Flexible, ex. `60,25,15` | `25,50,25` |
-| `-liars` | part des usagers qui annoncent un départ plus tôt que le vrai (0 à 1) | 0 |
+| `-liars` | part des usagers qui mentent au manager (0 à 1), sur ce que disent `-lie` et `-liewtp` | 0 |
 | `-lie` | avance du départ annoncé par les menteurs, en heures (0 = ils disent la vérité) | 2 |
+| `-liewtp` | WTP annoncée par les menteurs = vraie WTP x ce facteur (1 = ils disent la vérité, 1.5 = ils font croire que leur prix max est 50% plus haut que le vrai) | 1 |
 
 La flotte ACN est tirée à chaque lancement à partir de `data/sessions_acn.csv`, il n'y a rien à générer avant. Pour exporter une flotte en CSV ou repartir d'un nouvel export ACN, voir `docs/dataset.md`.
 
