@@ -97,8 +97,9 @@ type Vehicle struct {
 	WWait, WCost, WDepart float64 // poids des pénalités de satisfaction
 
 	//arrivee et depart
-	ArrivalTick int
-	DepartTick  int
+	ArrivalTick        int
+	DepartTick         int // départ réel, le véhicule se débranche à ce tick
+	DeclaredDepartTick int // départ annoncé au manager (égal à DepartTick si l'usager est honnête)
 
 	//Caractere du proprietaire du vehicule
 	alpha float64 //coef de peut de la panne
@@ -132,6 +133,7 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		TargetSoC:          targetSoC,
 		ArrivalTick:        arrTick,
 		DepartTick:         depTick,
+		DeclaredDepartTick: depTick, // par défaut c'est le vrai départ
 		alpha:              alpha,
 		beta:               beta,
 		gamma:              gamma,
@@ -310,7 +312,7 @@ func (v *Vehicle) DeclareNeed() strategies.EVState {
 	return strategies.EVState{
 		ID:            v.ID,
 		ArrivalTick:   v.ArrivalTick,
-		DepartureTick: v.DepartTick,
+		DepartureTick: v.DeclaredDepartTick, // le manager ne connaît que le départ annoncé
 		EnergyNeedKWh: need,
 		MaxPowerKW:    useful,
 		SoC:           v.CurrentSoC,
