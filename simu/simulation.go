@@ -34,15 +34,14 @@
 //    (Optionnel : ajouter une méthode privée print() pour l'affichage terminal).
 // ============================================================================
 
-
 package simu
 
 import (
 	"context"
-	"math/rand/v2"
 	"sma/agt"
 	"sma/config"
 	"sma/env"
+	"sort"
 	"sync"
 )
 
@@ -87,35 +86,37 @@ func (sim *SimulationMA) Run(ctx context.Context) {
 	}
 }
 
+// ordre de distribution de l'électircité à chaque tick : d'abord les véhicules branchés, ensuite les véhicules en attente du + anciennement arrivé au + récent et selon id en cas d'égalité
 func (sim *SimulationMA) SendNewTickToVehicles(ctx context.Context) {
-	shuffled := make([]*agt.Vehicle, len(sim.agts))
-	copy(shuffled, sim.agts)
-	rand.Shuffle(len(shuffled), func(i, j int) {
-		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	// copie de la liste pour ne pas modifier l'ordre de sim.agts
+	ordered := make([]*agt.Vehicle, len(sim.agts))
+	copy(ordered, sim.agts)
+
+	// renvoie true si le véhicule a doit passer avant le véhicule b
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		aPlugged := a.State == agt.VehiclePlugged
+		bPlugged := b.State == agt.VehiclePlugged
+		if aPlugged != bPlugged {
+			return aPlugged // les branchés passent en premier
+		}
+		if a.ArrivalTick != b.ArrivalTick {
+			return a.ArrivalTick < b.ArrivalTick // puis le plus ancien arrivé
+		}
+		return a.ID < b.ID // égalité : le plus petit identifiant
 	})
 
-	var wg sync.WaitGroup
-
-	for _, v := range shuffled {
-
+	for _, v := range ordered {
+		var wg sync.WaitGroup
 		wg.Add(1)
-		msg := agt.Message{
-			Type: agt.NewTick,
-			From: -1,
-			Wg:   &wg,
-		}
-
+		msg := agt.Message{Type: agt.NewTick, From: -1, Wg: &wg}
 		select {
 		case <-ctx.Done():
-			wg.Done()
 			return
 		case v.Cin <- msg:
 		}
-
+		wg.Wait() // Wait pour attendre que ce véhicule ait fini avant de passer au suivant
 	}
-
-	wg.Wait()
-
 }
 
 func (sim *SimulationMA) LaunchMarket(ctx context.Context) {
@@ -125,7 +126,7 @@ func (sim *SimulationMA) LaunchMarket(ctx context.Context) {
 	msg := agt.Message{
 		Type: agt.StartMarket,
 		From: -1,
-		Wg : &wg,
+		Wg:   &wg,
 	}
 
 	select {
