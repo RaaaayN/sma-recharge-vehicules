@@ -133,6 +133,7 @@ func (sim *SimulationMA) LaunchMarket(ctx context.Context) {
 	case <-ctx.Done():
 		wg.Done()
 		return
+
 	case sim.manager.Cin <- msg:
 	}
 
