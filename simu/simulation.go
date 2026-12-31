@@ -51,6 +51,8 @@ type SimulationMA struct {
 	manager *agt.ParkingManager //A
 	agts    []*agt.Vehicle      //A
 	objects []env.Charger       //O
+
+	OnTick func(env.TickSnapshot) // la fonction à appeler à chaque tick
 }
 
 func NewSimulationMA(e *env.Environment, pm *agt.ParkingManager, vehicles []*agt.Vehicle, chargers []env.Charger) *SimulationMA {
@@ -83,6 +85,10 @@ func (sim *SimulationMA) Run(ctx context.Context) {
 
 		//5 save
 		sim.log(tick, sim.manager.FinalPrice, totalPowerKW, len(sim.manager.PowerPerVehicle))
+
+		if sim.OnTick != nil {
+			sim.OnTick(sim.env.Snapshot(sim.manager.PowerPerVehicle, sim.manager.FinalPrice))
+		}
 	}
 }
 

@@ -11,8 +11,8 @@
     th, td { border-bottom: 1px solid #ccc; padding: .4rem .6rem; text-align: right; }
     th:first-child, td:first-child { text-align: left; }
     #status { color: #555; }
-    #kpis { display: flex; flex-wrap: wrap; gap: 2rem; margin: 1rem 0; }
-    #kpis strong { display: block; font-size: 1.6rem; }
+    #kpis, #sat { display: flex; flex-wrap: wrap; gap: 2rem; margin: 1rem 0; }
+    #kpis strong, #sat strong { display: block; font-size: 1.6rem; }
   </style>
 </head>
 <body>
@@ -25,6 +25,16 @@
     <div>Pic<strong id="peak">0 kW</strong></div>
     <div>Dépassements<strong id="overloads">0</strong></div>
   </div>
+  <section id="satSection" hidden>
+    <h2>Satisfaction des usagers</h2>
+    <div id="sat">
+      <div>Objectif atteint<strong id="targetRate">–</strong></div>
+      <div>Échec critique<strong id="criticalRate">–</strong></div>
+      <div>Satisfaction moyenne<strong id="meanScore">–</strong></div>
+      <div>10e centile<strong id="p10Score">–</strong></div>
+      <div>Indice de Jain<strong id="jain">–</strong></div>
+    </div>
+  </section>
   <canvas id="powerChart" height="120"></canvas>
   <canvas id="priceChart" height="70"></canvas>
   <table>

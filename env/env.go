@@ -172,3 +172,44 @@ func (e *Environment) History() []ArchivedTick {
 	return append([]ArchivedTick(nil), e.history...) // retourne une copie de l'historique pour éviter que le vrai soit modifié
 	// les ... permettent de décomposer le slice en éléments individuels pour les copier dans un nouveau slice
 }
+
+
+
+// RAYAN
+// c'est en gros l'état du site à la fin du tick courant, ça va me servir pour le GUI.
+func (e *Environment) Snapshot(power map[int]float64, price float64) TickSnapshot {
+	e.RLock()
+	defer e.RUnlock()
+
+	s := TickSnapshot{T: e.tick, PSite: config.MaxSitePowerKW, Price: price}
+	for _, v := range e.agts {
+		vs := VehicleSnapshot{
+			ID:           v.ID,
+			Soc:          v.CurrentSoC,
+			TargetSoc:    v.TargetSoC,
+			ChargerID:    v.AssignedChargerID,
+			EnergyNeeded: max(0, (v.TargetSoC-v.CurrentSoC)*v.BatteryCapacity),
+		}
+		switch {
+		case e.tick < v.ArrivalTick:
+			vs.State = "absent"
+		case e.tick >= v.DepartTick:
+			vs.State = "parti"
+		case v.State != agt.VehiclePlugged:
+			vs.State = "en attente"
+		default:
+			vs.AllocatedKW = power[v.ID]
+			switch {
+			case vs.EnergyNeeded <= 0.01:
+				vs.State = "chargé"
+			case vs.AllocatedKW > 0:
+				vs.State = "en charge"
+			default:
+				vs.State = "branché"
+			}
+		}
+		s.TotalAllocated += vs.AllocatedKW
+		s.Vehicles = append(s.Vehicles, vs)
+	}
+	return s
+}
