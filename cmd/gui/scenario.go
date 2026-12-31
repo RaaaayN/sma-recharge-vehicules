@@ -83,7 +83,7 @@ func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment
 			// on remplace les parts par défaut, dans l'ordre des profils
 			pool.Hyp.Weights = [simu.NbProfiles]float64{urgent, navetteur, flexible}
 		}
-		return simu.BuildFleet(pool.Sample(n, seed), e)
+		return simu.BuildFleet(pool.Sample(n, seed), false, e)
 	}
 	return simu.GenerateFleet(n, seed, e)
 }
