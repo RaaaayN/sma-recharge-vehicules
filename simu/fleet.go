@@ -56,7 +56,15 @@ func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
 		v.Profile = p.Name
 		v.MinKWh = minKWh
 		v.BudgetEurKWh = p.BudgetEurKWh.draw(rng)                                               // prix moyen jugé acceptable (€/kWh)
-		v.WWait, v.WCost, v.WDepart = p.WWait.draw(rng), p.WCost.draw(rng), p.WDepart.draw(rng) // poids des pénalités attente / coût / départ
+		
+		
+		// poids des pénalités déduits des paramètres de prix du véhicule
+		t := math.Min(1, beta/1.8) // pression du temps, entre 0 et 1 (1,8 = β maximal des profils)
+		v.WWait = 0.6 * t
+		v.WCost = 0.8 - gamma // γ faible = sensible au prix
+		v.WDepart = 0.5 * t
+
+
 
 		vehicles = append(vehicles, v)
 	}
