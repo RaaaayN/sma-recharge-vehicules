@@ -90,6 +90,8 @@ type Vehicle struct {
 	PaidEur         float64 // montant payé
 	FirstChargeTick int     // -1 tant que le véhicule n'a jamais chargé
 
+	GaveUp bool // a renoncé à attendre une borne
+
 	// Rayan :profil de l'usager (rempli par simu.GenerateFleet)
 	Profile               string
 	MinKWh                float64 // E_min : énergie pour le prochain trajet + réserve
@@ -140,7 +142,8 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		env:                env,
 		Cin:                make(chan Message),
 		ArrivalSoC:         curSoC,
-		FirstChargeTick:    -1, //ne jamais chargé au départ
+		FirstChargeTick:    -1,    //ne jamais chargé au départ
+		GaveUp:             false, // a renoncé à attendre une borne
 	}
 }
 
@@ -176,9 +179,14 @@ func (v *Vehicle) Deliberate() {
 	case NewTick:
 		neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
 
+		// jamais branché et patience dépassée : il renonce à la charge
+		if v.State == VehicleUnplugged && v.FirstChargeTick < 0 && v.perceivedTick < v.DepartTick && v.perceivedTick-v.ArrivalTick > v.patience() {
+			v.GaveUp = true
+		}
+
 		if v.State == VehiclePlugged && (v.perceivedTick >= v.DepartTick || neededKWh <= 0.01) {
 			v.nextAction = actionUnplug
-		} else if v.State == VehicleUnplugged && v.perceivedTick >= v.ArrivalTick && v.perceivedTick < v.DepartTick && neededKWh > 0.01 {
+		} else if v.State == VehicleUnplugged && v.perceivedTick >= v.ArrivalTick && v.perceivedTick < v.DepartTick && neededKWh > 0.01 && !v.GaveUp {
 			v.nextAction = actionPlug
 		} else {
 			v.nextAction = actionNull
@@ -243,6 +251,17 @@ func (v *Vehicle) Act() {
 			}
 		}
 	}
+}
+
+
+// patience : nombre de ticks que l'usager accepte d'attendre une borne.
+// Marge = séjour - temps pour recevoir E_min ; plus il est pressé (beta), moins il en tolère.
+// formule supposée, non calée sur des données réelles
+func (v *Vehicle) patience() int {
+	urgency := math.Min(1, v.beta/1.8) // 1,8 = beta maximal des profils
+	kwhPerTick := math.Min(v.MaxPowerAcceptedKW, config.MaxChargerPowerKW) * config.TickMinutes / 60.0
+	margin := float64(v.DepartTick-v.ArrivalTick) - math.Ceil(v.MinKWh/kwhPerTick)
+	return max(1, int(math.Round((1-urgency)*margin)))
 }
 
 func (v *Vehicle) computeMu(currentTick int) float64 {

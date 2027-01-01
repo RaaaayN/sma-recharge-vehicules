@@ -155,32 +155,14 @@ func main() {
 	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
 
 	// métriques de satisfaction
-	ds := make([]stats.Departure, 0, len(vehicles))
-	for _, v := range vehicles {
-		target := (v.TargetSoC - v.ArrivalSoC) * v.BatteryCapacity
-		stay := v.DepartTick - v.ArrivalTick
-		wait := stay // jamais chargé : il a attendu tout son séjour
-		if v.FirstChargeTick >= 0 {
-			wait = v.FirstChargeTick - v.ArrivalTick
-		}
-		ds = append(ds, stats.Departure{
-			ReceivedKWh: v.ReceivedKWh,
-			TargetKWh:   target,
-			MinKWh:      v.MinKWh,
-			WaitTicks:   wait,
-			StayTicks:   stay,
-			Paid:        v.PaidEur,
-			Budget:      v.BudgetEurKWh * target, // budget total : prix acceptable x énergie voulue
-			WWait:       v.WWait,
-			WCost:       v.WCost,
-			WDepart:     v.WDepart, // personne ne part en retard aujourd'hui
-		})
-	}
+	s := stats.Summarize(simu.Departures(vehicles))
 
-	s := stats.Summarize(ds)
+
+	
 	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
 	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
 	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
 	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+	fmt.Printf("Abandons : %.0f %%\n", s.AbandonRate*100)
 
 }
