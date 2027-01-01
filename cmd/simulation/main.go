@@ -14,6 +14,7 @@
 //   go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15 (FCFS, flotte ACN avec 60 % Urgent, 25 % Navetteur, 15 % Flexible)
 //   go run ./cmd/simulation -policy=edf -fleet=acn -liars=0.3 -days=5 -memory=corrige (30 % de menteurs, 5 jours, le manager retient qui part en retard)
 //   go run ./cmd/simulation -policy=edf -fleet=acn -liars=0.3 -days=60 -adapt (30 % des usagers peuvent mentir : ils disent la vérité le 1er jour, puis décident chaque jour)
+//   go run ./cmd/simulation -policy=edf -fleet=acn -declared=acn -days=10 -memory=corrige (10 vraies visites des mêmes usagers d'ACN)
 
 package main
 
@@ -22,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"math/rand/v2"
 	"os"
 	"strings"
@@ -81,11 +83,18 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 }
 
 // chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
-func chooseFleet(name string, n int, seed uint64, mix string, acnDeparture bool, e *env.Environment) []*agt.Vehicle {
+func chooseFleet(name string, n int, seed uint64, mix string, acnDeparture bool, day, days int, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
 		if err != nil {
 			log.Fatal(err) // si le fichier n'existe pas, on ne peut pas tirer la flotte ACN
+		}
+		if acnDeparture && days > 1 { // avec les vraies heures d'ACN, chaque usager refait ses vraies visites
+			specs, err := simu.SampleVisits(sessions, n, day, days, seed)
+			if err != nil {
+				log.Fatal(err)
+			}
+			return simu.BuildFleet(specs, true, e)
 		}
 		pool, err := simu.NewPool(sessions)
 		if err != nil {
@@ -160,6 +169,25 @@ func printDay(day int, vehicles []*agt.Vehicle, isLiar []bool) {
 	fmt.Printf(" | honnêtes : satisfaction %.2f, échec critique %.0f %%\n", h.MeanScore, h.CriticalRate*100)
 }
 
+// printVisits résume une journée de vraies visites en une ligne (en retard = parti plus de 30 min après l'heure annoncée)
+func printVisits(day int, vehicles []*agt.Vehicle, memory *agt.Memory) {
+	isLate := make([]bool, len(vehicles))
+	errorTicks := 0.0 // erreurs du manager sur les heures de départ, additionnées
+	for i, v := range vehicles {
+		isLate[i] = v.DepartTick-v.DeclaredDepartTick > 30/config.TickMinutes
+		believed := v.DeclaredDepartTick // sans mémoire, le manager croit l'heure annoncée
+		if memory != nil {
+			believed = memory.Believe(v.DeclareNeed())
+		}
+		errorTicks += math.Abs(float64(v.DepartTick - believed))
+	}
+	ds := simu.Departures(vehicles)
+	late, others := splitLiars(ds, isLate)
+	fmt.Printf("Jour %d : %d départs en retard sur %d | satisfaction en retard %.2f, autres %.2f | échec critique %.0f %% | le manager se trompe de %.1f h\n",
+		day, len(late), len(ds), stats.Summarize(late).MeanScore, stats.Summarize(others).MeanScore, stats.Summarize(ds).CriticalRate*100,
+		errorTicks/float64(len(ds))*config.TickMinutes/60)
+}
+
 // runDay simule une journée entière, de minuit à minuit
 func runDay(e *env.Environment, chargers []env.Charger, vehicles []*agt.Vehicle, policy agt.ChargingPolicy, memory *agt.Memory, pSite float64) {
 	e.SetVehicles(vehicles)
@@ -230,7 +258,7 @@ func main() {
 	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
 	lieWTP := flag.Float64("liewtp", 1, "les menteurs répondent au marché comme si leur prix max était multiplié par ce facteur (1 : ils disent la vérité)")
 	adapt := flag.Bool("adapt", false, "avec -days et -liars : le 1er jour, tout le monde dit la vérité. Ensuite, les menteurs essaient de mentir de temps en temps, et continuent si ça leur réussit")
-	declared := flag.String("declared", "vrai", "départ annoncé par les usagers honnêtes : vrai (leur vrai départ) ou acn (celui saisi dans ACN-Data)")
+	declared := flag.String("declared", "vrai", "départ annoncé par les usagers honnêtes : vrai (leur vrai départ) ou acn (celui saisi dans ACN-Data ; avec -days, ils refont leurs vraies visites)")
 
 	flag.Parse()
 
@@ -268,9 +296,9 @@ func main() {
 
 	// chaque jour, les mêmes usagers reviennent (même graine, mêmes menteurs) et on garde la mémoire du manager et des usagers
 	for day := 1; day <= *days; day++ {
-		chargers := env.NewACChargers(config.NbChargers)                           // on crée le bon nombre de bornes
-		e = env.NewEnvironment(chargers)                                           // on crée l'environnement avec les bornes
-		vehicles = chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e) // on génère la flotte de véhicules
+		chargers := env.NewACChargers(config.NbChargers)                                       // on crée le bon nombre de bornes
+		e = env.NewEnvironment(chargers)                                                       // on crée l'environnement avec les bornes
+		vehicles = chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", day, *days, e) // on génère la flotte de véhicules
 		if *adapt {
 			isLiar = simu.ChooseLiars(vehicles, canLie, experiences, lieTicks, *lieWTP, rng) // chacun décide
 		} else {
@@ -278,7 +306,9 @@ func main() {
 		}
 		runDay(e, chargers, vehicles, policy, memory, *pSite)
 
-		if *days > 1 {
+		if *days > 1 && *declared == "acn" {
+			printVisits(day, vehicles, memory)
+		} else if *days > 1 {
 			printDay(day, vehicles, isLiar)
 		}
 		learnDay(vehicles, isLiar, memory, experiences)

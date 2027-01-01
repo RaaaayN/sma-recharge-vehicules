@@ -23,7 +23,7 @@ go run ./cmd/simulation -policy=edf -fleet=acn
 | `-lie` | avance du départ annoncé par les menteurs, en heures (0 = ils disent la vérité) | 2 |
 | `-liewtp` | WTP annoncée par les menteurs = vraie WTP x ce facteur (1 = ils disent la vérité, 1.5 = ils font croire que leur prix max est 50% plus haut que le vrai) | 1 |
 | `-adapt` | avec `-days` et `-liars` : le 1er jour, tout le monde dit la vérité ; ensuite, les menteurs essaient de mentir de temps en temps, et continuent si ça leur donne une meilleure satisfaction. Les autres usagers disent toujours la vérité | non |
-| `-declared` | départ annoncé par les honnêtes : `vrai`, ou `acn` (celui saisi par les usagers dans ACN-Data, seulement avec `-fleet=acn`) | `vrai` |
+| `-declared` | départ annoncé par les honnêtes : `vrai`, ou `acn` (celui saisi par les usagers dans ACN-Data, seulement avec `-fleet=acn`). Avec `acn` et `-days`, les mêmes usagers refont leurs vraies visites d'ACN, dans l'ordre (`-mix` ne compte plus) | `vrai` |
 
 
 La flotte ACN est tirée à chaque lancement à partir de `data/sessions_acn.csv`, il n'y a rien à générer avant. Pour exporter une flotte en CSV ou repartir d'un nouvel export ACN, voir `docs/dataset.md`.

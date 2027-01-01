@@ -48,6 +48,7 @@ type Session struct {
 	StayH         float64 // durée de branchement (h)
 	EnergyKWh     float64 // énergie livrée (kWh)
 	DeclaredStayH float64 // durée de séjour annoncée par l'usager en se branchant (h), 0 s'il n'a rien saisi
+	User          string  // numéro anonyme de l'usager dans ACN, le même à chaque visite (vide s'il n'est pas connu)
 }
 
 // classify range une session dans un profil d'après son urgence,

@@ -69,6 +69,12 @@ func (p *Pool) Sample(n int, seed uint64) []VehicleSpec {
 		}
 	}
 	rng.Shuffle(len(picks), func(i, j int) { picks[i], picks[j] = picks[j], picks[i] })
+	return h.complete(picks, rng)
+}
+
+// complete transforme des sessions en véhicules, en y ajoutant nos hypothèses
+func (h Hypotheses) complete(picks []pick, rng *rand.Rand) []VehicleSpec {
+	n := len(picks)
 
 	// on complète chaque session avec les hypothèses
 	specs := make([]VehicleSpec, 0, n)

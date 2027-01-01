@@ -28,7 +28,7 @@ La simulation ne lit pas `flotte_acn.csv` : elle refait le tirage et le garde en
 
 [ACN-Data](https://ev.caltech.edu/dataset) : sessions de recharge publiques du parking de Caltech. Export utilisé : du 02/09/2019 au 22/11/2019, assez de semaines pour être représentatif, et avant 2020 pour éviter les effets du Covid. L'export brut n'est pas versionné dans notre Github, seulement les sessions nettoyées.
 
-On utilise 4 champs par session : `connectionTime`, `disconnectTime`, `kWhDelivered` et `requestedDeparture` (dans `userInputs`), l'heure de départ que l'usager a annoncée.
+On utilise 5 champs par session : `connectionTime`, `disconnectTime`, `kWhDelivered`, `userID` (numéro anonyme de l'usager, le même à chaque visite) et `requestedDeparture` (dans `userInputs`), l'heure de départ que l'usager a annoncée.
 
 ## 4. Nettoyage (`simu/fit.go`)
 
@@ -42,7 +42,7 @@ Les heures d'ACN sont en UTC : on les convertit en heure de Californie, car ce q
 | samedi ou dimanche | on simule un jour de semaine |
 | départ un autre jour que l'arrivée | la simulation dure une journée |
 
-Il reste **1 752 sessions**, écrites dans `data/sessions_acn.csv` (arrivée, séjour, énergie, séjour prévu). Le séjour prévu vaut 0 si l'usager n'a rien saisi.
+Il reste **1 752 sessions**, écrites dans `data/sessions_acn.csv` (arrivée, séjour, énergie, séjour prévu, usager). Si l'usager n'a rien saisi, le séjour prévu vaut 0 et le numéro d'usager est vide.
 
 ## 5. Les trois profils (`simu/model.go`)
 
@@ -64,6 +64,8 @@ On classe chaque session selon son **urgence μ** : la part du séjour qu'il fau
 6. α, β, γ tirés dans leurs intervalles.
 
 `BuildFleet` transforme ensuite chaque ligne en agent `Vehicle`.
+
+**Suivre les mêmes usagers plusieurs jours (`simu/visits.go`).** Avec `-declared=acn` et `-days`, on rejoue les vraies visites d'habitués d'ACN : le jour 1 est la première visite de chacun, le jour 2 la deuxième, etc. Chacun garde les mêmes préférences et la même batterie. On se limite à 10 jours.
 
 ## 7. Hypothèses
 
