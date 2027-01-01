@@ -16,14 +16,20 @@ import (
 // les valeurs des profils sont provisoires, à caler sur le dataset ACN
 
 // GenerateFleet crée n véhicules à partir des profils d'usagers. Même graine (seed) = mêmes voitures, pour pouvoir comparer deux stratégies sur exactement la même journée !
-
 func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
+	return BuildFleet(GenerateSpecs(n, seed, Profiles), e)
+}
+
+// GenerateSpecs tire les fiches de n véhicules (des données, pas encore des agents) dans les intervalles des profils donnés.
+// Le GUI s'en sert directement pour afficher et modifier la flotte avant de la lancer.
+func GenerateSpecs(n int, seed uint64, profiles []Profile) []VehicleSpec {
 	rng := rand.New(rand.NewPCG(seed, seed)) // générateur pseudo-aléatoire avec graine fixe
-	vehicles := make([]*agt.Vehicle, 0, n)   // on crée un slice vide de véhicules avec une capacité initiale de n
+	specs := make([]VehicleSpec, 0, n)       // on crée un slice vide avec une capacité initiale de n
 
 	for i := 1; i <= n; i++ { // on crée n véhicules avec des catactéristiques aléatoires
 
-		p := pickProfile(rng) // tirage du profil de l'usager selon les parts de chaque profil dans la flotte
+		profile := pickProfile(rng, profiles) // tirage du profil de l'usager selon les parts de chaque profil dans la flotte
+		p := profiles[profile]
 
 		arrival := hourToTick(p.ArrivalHour.draw(rng))    // heure d'arrivée tirée dans l'intervalle du profil, convertie en tick
 		stay := max(1, hourToTick(p.StayHours.draw(rng))) // durée de séjour du profil, au moins 1 tick
@@ -50,23 +56,27 @@ func GenerateFleet(n int, seed uint64, e agt.VehicleEnv) []*agt.Vehicle {
 		beta := p.Beta.draw(rng)
 		gamma := p.Gamma.draw(rng)
 
-		v := agt.NewVehicle(i, capacity, maxPower, soc, target, arrival, departure, alpha, beta, gamma, e)
-
-		// infos du profil utilisées par les métriques de satisfaction (stats.Departure)
-		v.Profile = p.Name
-		v.MinKWh = minKWh
-		v.BudgetEurKWh = p.BudgetEurKWh.draw(rng)                                               // prix moyen jugé acceptable (€/kWh)
-		
-		
 		// poids des pénalités déduits des paramètres de prix du véhicule
 		t := math.Min(1, beta/1.8) // pression du temps, entre 0 et 1 (1,8 = β maximal des profils)
-		v.WWait = 0.6 * t
-		v.WCost = 0.8 - gamma // γ faible = sensible au prix
-		v.WDepart = 0.5 * t
 
-
-
-		vehicles = append(vehicles, v)
+		specs = append(specs, VehicleSpec{
+			ID:           i,
+			Profile:      profile,
+			ArrivalTick:  arrival,
+			DepartTick:   departure,
+			CapacityKWh:  capacity,
+			MaxPowerKW:   maxPower,
+			SoCArrival:   soc,
+			SoCTarget:    target,
+			Alpha:        alpha,
+			Beta:         beta,
+			Gamma:        gamma,
+			MinKWh:       minKWh,
+			BudgetEurKWh: p.BudgetEurKWh.draw(rng), // prix moyen jugé acceptable (€/kWh)
+			WWait:        0.6 * t,
+			WCost:        0.8 - gamma, // γ faible = sensible au prix
+			WDepart:      0.5 * t,
+		})
 	}
-	return vehicles
+	return specs
 }

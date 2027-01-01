@@ -1,0 +1,64 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 1rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.1rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .3rem; }
+input, select, button { font: inherit; }
+input[type=number], input[type=time] { width: 100%; }
+
+nav a { margin-right: 1rem; }
+nav a[aria-current] { font-weight: bold; color: black; text-decoration: none; }
+header { border-bottom: 1px solid #ccc; margin-bottom: 1rem; }
+#runLabel, .hint, .empty { color: #555; }
+#error, .bad { color: crimson; }
+
+main { scroll-margin-top: 100vh; } /* un changement d'onglet reste en haut de la page */
+
+/* scénario */
+.presets, .inline, .launch, .titleRow, .player { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+#presets { display: flex; flex-wrap: wrap; gap: .5rem; }
+.fields .inline { flex-wrap: nowrap; margin: 0; }
+.fields .inline button { white-space: nowrap; }
+.cols { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 2rem; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: .6rem 0; align-items: end; }
+.fields.three { grid-template-columns: 1fr 1fr 1fr; }
+#strategyField { grid-column: 1 / -1; }
+#advanced { overflow-x: auto; }
+#advanced input { min-width: 4rem; }
+#fleetTable:not(.all) .adv { display: none; }
+#fleetTable input[type=number] { min-width: 4.5rem; }
+
+/* chiffres, tableaux, graphiques */
+.figures { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin: .8rem 0; }
+.figures strong { display: block; font-size: 1.3rem; }
+.chart { position: relative; height: 220px; }
+.chart.small { height: 150px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.pair > div { min-width: 0; }
+.tableWrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid #ccc; padding: .3rem .5rem; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+#compareTable { font-size: .85rem; }
+#compareTable th, #compareTable td { padding: .3rem; }
+#compareTable td, #resultTable td { white-space: nowrap; }
+#compareTable td:first-child { white-space: normal; }
+td.best { font-weight: bold; }
+
+/* parking */
+.player input { flex: 1; }
+#clock { font-weight: bold; min-width: 3.5rem; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1.5rem; }
+#lot { width: 100%; border: 1px solid #ccc; }
+#legend span { margin-right: 1rem; }
+.dot { display: inline-block; width: .7rem; height: .7rem; margin-right: .4rem; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: .2rem 1rem; }
+dd { margin: 0; text-align: right; font-weight: bold; }
+#detail { border: 1px solid #ccc; padding: 0 .8rem; }
+#detail .chart { height: 110px; }
+#carList { max-height: 320px; overflow: auto; border: 1px solid #ccc; }
+#carList button { display: grid; grid-template-columns: 1.2rem 2.2rem 1fr auto; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: .3rem .5rem; }
+#carList button[aria-pressed=true] { background: #e5e5e5; }
+
+@media (max-width: 900px) { .cols, .stage, .pair { grid-template-columns: minmax(0, 1fr); } }

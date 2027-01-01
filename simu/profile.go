@@ -81,16 +81,16 @@ var Profiles = []Profile{
 
 
 
-// tire un profil selon les parts
-func pickProfile(rng *rand.Rand) Profile {
+// tire un profil selon les parts (profiles est dans le même ordre que ProfileID)
+func pickProfile(rng *rand.Rand, profiles []Profile) ProfileID {
 	x := rng.Float64()
-	for _, p := range Profiles {
+	for i, p := range profiles {
 		if x < p.Share {
-			return p
+			return ProfileID(i)
 		}
 		x -= p.Share
 	}
-	return Profiles[len(Profiles)-1] // arrondis
+	return ProfileID(len(profiles) - 1) // arrondis
 }
 
 func hourToTick(h float64) int {

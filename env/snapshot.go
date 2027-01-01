@@ -23,4 +23,6 @@ type VehicleSnapshot struct {
 	ChargerID    int // -1 si non branché
 	AllocatedKW  float64
 	EnergyNeeded float64 // kWh restants
+	ReceivedKWh  float64 // énergie reçue depuis l'arrivée
+	PaidEur      float64 // montant payé depuis l'arrivée
 }

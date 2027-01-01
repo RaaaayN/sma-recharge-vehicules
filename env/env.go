@@ -189,12 +189,18 @@ func (e *Environment) Snapshot(power map[int]float64, price float64) TickSnapsho
 			TargetSoc:    v.TargetSoC,
 			ChargerID:    v.AssignedChargerID,
 			EnergyNeeded: max(0, (v.TargetSoC-v.CurrentSoC)*v.BatteryCapacity),
+			ReceivedKWh:  v.ReceivedKWh,
+			PaidEur:      v.PaidEur,
 		}
 		switch {
 		case e.tick < v.ArrivalTick:
 			vs.State = "absent"
+		case v.GaveUp:
+			vs.State = "a abandonné" // il a renoncé à attendre une borne
 		case e.tick >= v.DepartTick:
 			vs.State = "parti"
+		case v.State != agt.VehiclePlugged && vs.EnergyNeeded <= 0.01:
+			vs.State = "chargé" // il a rendu sa borne une fois plein : il n'attend plus rien
 		case v.State != agt.VehiclePlugged:
 			vs.State = "en attente"
 		default:

@@ -3,46 +3,164 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recharge VE - simulation</title>
+  <title>Recharge VE : simulation de parking</title>
+  <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1rem auto; padding: 0 1rem; }
-    table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
-    th, td { border-bottom: 1px solid #ccc; padding: .4rem .6rem; text-align: right; }
-    th:first-child, td:first-child { text-align: left; }
-    #status { color: #555; }
-    #kpis, #sat { display: flex; flex-wrap: wrap; gap: 2rem; margin: 1rem 0; }
-    #kpis strong, #sat strong { display: block; font-size: 1.6rem; }
-  </style>
 </head>
 <body>
-  <h1>Recharge de véhicules électriques</h1>
-  <p><a href="parking.html">Voir le parking →</a></p>
-  <p id="status">Connexion…</p>
-  <div id="kpis">
-    <div>Véhicules branchés<strong id="plugged">0</strong></div>
-    <div>Puissance actuelle<strong id="power">0 kW</strong></div>
-    <div>Pic<strong id="peak">0 kW</strong></div>
-    <div>Dépassements<strong id="overloads">0</strong></div>
-  </div>
-  <section id="satSection" hidden>
-    <h2>Satisfaction des usagers</h2>
-    <div id="sat">
-      <div>Objectif atteint<strong id="targetRate">–</strong></div>
-      <div>Échec critique<strong id="criticalRate">–</strong></div>
-      <div>Satisfaction moyenne<strong id="meanScore">–</strong></div>
-      <div>10e centile<strong id="p10Score">–</strong></div>
-      <div>Indice de Jain<strong id="jain">–</strong></div>
+  <header>
+    <h1>Recharge de véhicules électriques</h1>
+    <nav>
+      <a href="#scenario">Scénario</a>
+      <a href="#parking">Parking</a>
+      <a href="#stats">Statistiques</a>
+      <a href="#compare">Comparaison</a>
+    </nav>
+    <p id="runLabel">Aucune simulation lancée</p>
+  </header>
+  <p id="error" role="alert" hidden></p>
+
+  <!-- ==================== SCÉNARIO ==================== -->
+  <main id="scenario">
+    <div class="presets">
+      <span>Partir de</span>
+      <div id="presets"></div>
+      <button id="exportBtn">Enregistrer le scénario</button>
+      <button id="importBtn">Ouvrir un scénario</button>
+      <input type="file" id="importFile" accept=".json" hidden>
     </div>
-  </section>
-  <canvas id="powerChart" height="120"></canvas>
-  <canvas id="priceChart" height="70"></canvas>
-  <table>
-    <thead>
-      <tr><th>Véhicule</th><th>État</th><th>Borne</th><th>SoC / cible</th><th>Puissance (kW)</th><th>Énergie restante (kWh)</th></tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
+
+    <div class="cols">
+      <form id="settings">
+        <section>
+          <h2>Recharge</h2>
+          <div class="choice" role="radiogroup" aria-label="Mode de recharge">
+            <label><input type="radio" name="mode" value="market">Marché</label>
+            <label><input type="radio" name="mode" value="fixed">Prix fixe</label>
+            <label><input type="radio" name="mode" value="hybrid">Hybride</label>
+          </div>
+          <p class="hint" id="modeHint"></p>
+          <div class="fields">
+            <label id="strategyField">Stratégie de répartition
+              <select id="strategy">
+                <option value="fcfs">Premier arrivé, premier servi (FCFS)</option>
+                <option value="edf">Départ le plus proche d'abord (EDF)</option>
+                <option value="llf">Moins de marge d'abord (LLF)</option>
+                <option value="lowsoc">Batterie la plus vide d'abord</option>
+                <option value="equal">Partage équitable</option>
+              </select>
+            </label>
+            <label data-modes="fixed">Prix fixe (€/kWh)<input type="number" step="0.01" min="0" data-path="Sim.FixedPrice"></label>
+            <label data-modes="market hybrid">Prix maximum (€/kWh)<input type="number" step="0.01" min="0.01" max="5" data-path="Sim.MaxPrice"></label>
+            <label data-modes="market hybrid">Pas de prix (€/kWh)<input type="number" step="0.001" min="0.001" data-path="Sim.PriceStep"></label>
+            <label>Puissance du site (kW)<input type="number" step="1" min="1" data-path="Sim.PSite"></label>
+            <label>Nombre de bornes<input type="number" step="1" min="1" max="60" data-path="Sim.Chargers"></label>
+          </div>
+        </section>
+
+        <section>
+          <h2>Tirage de la flotte</h2>
+          <div class="choice" role="radiogroup" aria-label="Source de la flotte">
+            <label><input type="radio" name="source" value="random">Aléatoire</label>
+            <label><input type="radio" name="source" value="acn">Sessions réelles ACN</label>
+          </div>
+          <div class="fields">
+            <label>Véhicules<input type="number" step="1" min="1" max="500" data-path="Fleet.N"></label>
+            <label>Graine
+              <span class="inline"><input type="number" step="1" min="0" data-path="Fleet.Seed"><button type="button" id="dice">Au hasard</button></span>
+            </label>
+          </div>
+          <div id="shares" class="fields three"></div>
+          <details>
+            <summary>Réglages avancés des profils</summary>
+            <div id="advanced"></div>
+          </details>
+          <div class="inline">
+            <button type="button" id="generate">Générer la flotte</button>
+            <button type="button" id="append">Ajouter à la flotte</button>
+          </div>
+        </section>
+      </form>
+
+      <section id="fleetPane">
+        <div class="titleRow">
+          <h2>Flotte</h2>
+          <label class="check"><input type="checkbox" id="showAdvanced">Toutes les colonnes</label>
+          <button id="addVehicle">Ajouter un véhicule</button>
+          <button id="clearFleet">Vider</button>
+        </div>
+        <div id="fleetStats" class="figures"></div>
+        <div class="chart small"><canvas id="presenceChart"></canvas></div>
+        <div class="tableWrap"><table id="fleetTable"></table></div>
+        <p id="fleetEmpty" class="empty">La flotte est vide. Choisis un point de départ, génère une flotte, ou ajoute les véhicules un par un.</p>
+      </section>
+    </div>
+
+    <div class="launch">
+      <p id="launchText"></p>
+      <button id="compareBtn">Comparer les 11 politiques</button>
+      <button id="runBtn">Lancer la simulation</button>
+    </div>
+  </main>
+
+  <!-- ==================== PARKING ==================== -->
+  <main id="parking" hidden>
+    <div class="player">
+      <button id="play">Lecture</button>
+      <output id="clock">0h00</output>
+      <input type="range" id="slider" min="0" max="143" value="0" aria-label="Heure de la journée">
+      <label>Vitesse
+        <select id="speed"><option value="2">lente</option><option value="5" selected>normale</option><option value="12">rapide</option><option value="30">très rapide</option></select>
+      </label>
+    </div>
+    <div class="stage">
+      <div>
+        <div id="legend"></div>
+        <canvas id="lot" role="img" aria-label="Plan du parking. La liste des véhicules donne les mêmes informations."></canvas>
+        <div class="pair">
+          <div><h3>Puissance délivrée (kW)</h3><div class="chart small"><canvas id="livePower"></canvas></div></div>
+          <div><h3>Véhicules présents</h3><div class="chart small"><canvas id="liveCars"></canvas></div></div>
+        </div>
+      </div>
+      <aside>
+        <dl id="live"></dl>
+        <section id="detail" hidden></section>
+        <h3>Véhicules</h3>
+        <div id="carList"></div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ==================== STATISTIQUES ==================== -->
+  <main id="stats" hidden>
+    <div id="kpis" class="figures"></div>
+    <div class="pair">
+      <div><h2>Puissance délivrée (kW)</h2><div class="chart"><canvas id="powerChart"></canvas></div></div>
+      <div><h2>Prix (€/kWh)</h2><div class="chart"><canvas id="priceChart"></canvas></div></div>
+      <div><h2>Véhicules présents</h2><div class="chart"><canvas id="carsChart"></canvas></div></div>
+      <div><h2>Répartition des scores de satisfaction</h2><div class="chart"><canvas id="scoreChart"></canvas></div></div>
+    </div>
+    <h2>Par profil</h2>
+    <div class="tableWrap"><table id="profileTable"></table></div>
+    <h2>Par véhicule</h2>
+    <p class="hint">Clique sur un titre de colonne pour trier, sur un numéro pour voir le véhicule dans le parking.</p>
+    <div class="tableWrap"><table id="resultTable"></table></div>
+  </main>
+
+  <!-- ==================== COMPARAISON ==================== -->
+  <main id="compare" hidden>
+    <p class="hint" id="compareText"></p>
+    <div class="tableWrap"><table id="compareTable"></table></div>
+  </main>
+
+  <main id="noRun" hidden>
+    <p class="empty">Rien à afficher pour l'instant. <a href="#scenario">Prépare un scénario</a> puis lance la simulation.</p>
+  </main>
+
   <script src="app.js"></script>
+  <script src="scenario.js"></script>
+  <script src="parking.js"></script>
+  <script src="stats.js"></script>
+  <script>start();</script>
 </body>
 </html>
