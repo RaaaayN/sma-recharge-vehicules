@@ -5,13 +5,14 @@
 //	véhicules, manager), lance une journée de simulation avec la politique
 //	et le scénario choisis en ligne de commande, puis affiche un résumé.
 //
-// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -mix, -liars, -lie, -liewtp, -declared (voir README)
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -days, -memory, -mix, -liars, -lie, -liewtp, -declared (voir README)
 // EXEMPLES :
 //   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
 //   go run ./cmd/simulation -policy=market       (pricing)
 //   go run ./cmd/simulation -policy=hybrid-edf   (pricing, puis EDF au prix max)
 //   go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60 (EDF, flotte ACN, site 25 kW, 60 véhicules)
 //   go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15 (FCFS, flotte ACN avec 60 % Urgent, 25 % Navetteur, 15 % Flexible)
+//   go run ./cmd/simulation -policy=edf -fleet=acn -liars=0.3 -days=5 -memory=corrige (30 % de menteurs, 5 jours, le manager retient qui part en retard)
 
 package main
 
@@ -105,6 +106,33 @@ func chooseFleet(name string, n int, seed uint64, mix string, acnDeparture bool,
 	return simu.GenerateFleet(n, seed, e)
 }
 
+// chooseMemory renvoie la mémoire du manager demandée avec -memory
+// ne marche qu'avec les stratégies qui regardent l'heure annoncée (donc llf et edf)
+func chooseMemory(name string, days int) (*agt.Memory, error) {
+	if name == "" {
+		return nil, nil
+	}
+	if name != "corrige" && name != "punit" {
+		return nil, fmt.Errorf("mémoire inconnue : %q (corrige ou punit)", name)
+	}
+	if days < 2 {
+		return nil, fmt.Errorf("-memory n'a d'effet qu'à partir du 2e jour : ajoutez par exemple -days=5")
+	}
+	return agt.NewMemory(name == "punit"), nil
+}
+
+// splitLiars sépare les menteurs et les honnêtes
+func splitLiars(ds []stats.Departure, isLiar []bool) (liars, honest []stats.Departure) {
+	for i, d := range ds {
+		if isLiar[i] {
+			liars = append(liars, d)
+		} else {
+			honest = append(honest, d)
+		}
+	}
+	return liars, honest
+}
+
 // printGroup affiche la satisfaction, l'échec critique et le prix moyen payé par un groupe de véhicules
 func printGroup(name string, ds []stats.Departure) {
 	if len(ds) == 0 {
@@ -119,6 +147,48 @@ func printGroup(name string, ds []stats.Departure) {
 	fmt.Printf("%s, %d véhicules : satisfaction %.2f | échec critique %.0f %% | prix payé %.3f €/kWh\n", name, len(ds), s.MeanScore, s.CriticalRate*100, paid/max(received, 0.001)) // prix moyen par kwH, max évite de diviser par 0 si personne n'a chargé
 }
 
+// runDay simule une journée entière, de minuit à minuit
+func runDay(e *env.Environment, chargers []env.Charger, vehicles []*agt.Vehicle, policy agt.ChargingPolicy, memory *agt.Memory, pSite float64) {
+	e.SetVehicles(vehicles)
+
+	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies
+	pm.MaxSitePowerKW = pSite                                    // plafond choisi en ligne de commande
+	pm.Memory = memory                                           // ce qu'il a retenu des jours précédents
+
+	// lancement de la simulation
+	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
+	ctx, cancel := context.WithCancel(context.Background()) // signal d'arrêt partagé par toutes les goroutines
+	defer cancel()                                          // on arrête les goroutines des agents à la fin de la journée
+	sim.Run(ctx)
+}
+
+// printResults affiche le détail d'une journée : tableau heure par heure, recette et satisfaction
+func printResults(e *env.Environment, vehicles []*agt.Vehicle, policy agt.ChargingPolicy, pSite float64) {
+	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), pSite, config.NbChargers, len(vehicles))
+	fmt.Println("Heure  Prix (€/kWh)  Puissance (kW)  Branchés")
+
+	tickHours := float64(config.TickMinutes) / 60.0
+	ticksPerHour := 60 / config.TickMinutes
+	totalKWh := 0.0  // énergie totale délivrée aux véhicules
+	totalCost := 0.0 // recette du parking
+	for _, h := range e.History() {
+		totalKWh += h.TotalPowerKW * tickHours
+		totalCost += h.TotalPowerKW * tickHours * h.Price
+		if h.Tick%ticksPerHour == 0 { // on affiche que le premier tick de chaque heure
+			fmt.Printf("%02dh00  %12.3f  %14.1f  %8d\n", h.Tick/ticksPerHour, h.Price, h.TotalPowerKW, h.PluggedVehicles)
+		}
+	}
+
+	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
+
+	// métriques de satisfaction
+	s := stats.Summarize(simu.Departures(vehicles))
+	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
+	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
+	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
+	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+}
+
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
@@ -126,6 +196,8 @@ func main() {
 	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
 	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
+	days := flag.Int("days", 1, "nombre de jours : les mêmes usagers reviennent chaque jour, avec les mêmes menteurs")
+	memoryName := flag.String("memory", "", "avec -days, si une voiture part d'habitude après l'heure annoncée : corrige (le manager décale cette heure) ou punit (elle passe après les autres)")
 	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
 	liarShare := flag.Float64("liars", 0, "part des usagers qui mentent au manager (0 à 1) avec -lie et -liewtp")
 	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
@@ -145,81 +217,51 @@ func main() {
 		os.Exit(1) // si pas de stratégie indiquée en argument, soulève une erreur
 	}
 
-	chargers := env.NewACChargers(config.NbChargers)                                                     // on crée le bonnombre de bornes
-	e := env.NewEnvironment(chargers)                                                                    // on crée l'environnement avec les bornes
-	vehicles := chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e)                          // on génère la flotte de véhicules                                        // on génère la flotte de véhicules
-	isLiar := simu.MakeLiars(vehicles, *liarShare, int(*lieHours*60/config.TickMinutes), *lieWTP, *seed) // on tire au hasard les menteurs (départ annoncé et WTP)
-	e.SetVehicles(vehicles)
+	if *days < 1 {
+		log.Fatal("-days : au moins 1")
+	}
+	memory, err := chooseMemory(*memoryName, *days)
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	pm := agt.NewParkingManager(0, e, config.NbChargers, policy) // configuration du manager avec le nombre de bornes et la politique choisies
-	pm.MaxSitePowerKW = *pSite                                   // plafond choisi en ligne de commande
+	// à la fin de la boucle ces variables contiendront le dernier jour
+	var e *env.Environment
+	var vehicles []*agt.Vehicle
+	var isLiar []bool
 
-	// lancement de la simulation
-	sim := simu.NewSimulationMA(e, pm, vehicles, chargers)
-	ctx, cancel := context.WithCancel(context.Background()) // signal d'arrêt partagé par toutes les goroutines
-	defer cancel()                                          // on arrête les goroutines des agents à la fin du main
-	sim.Run(ctx)
+	// chaque jour, les mêmes usagers reviennent (même graine, mêmes menteurs), et seule la mémoire du manager est gardée
+	for day := 1; day <= *days; day++ {
+		chargers := env.NewACChargers(config.NbChargers)                                                    // on crée le bon nombre de bornes
+		e = env.NewEnvironment(chargers)                                                                    // on crée l'environnement avec les bornes
+		vehicles = chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e)                          // on génère la flotte de véhicules
+		isLiar = simu.MakeLiars(vehicles, *liarShare, int(*lieHours*60/config.TickMinutes), *lieWTP, *seed) // on tire au hasard les menteurs (départ annoncé et WTP)
+		runDay(e, chargers, vehicles, policy, memory, *pSite)
+
+		if memory != nil {
+			// le manager connaît maintenant la vraieheure de départ et il retient le retard
+			for _, v := range vehicles {
+				memory.Learn(v.ID, v.DeclaredDepartTick, v.DepartTick) // numéro, heure annoncée, vraie heure
+			}
+		}
+		if *days > 1 {
+			liars, honest := splitLiars(simu.Departures(vehicles), isLiar)
+			printGroup(fmt.Sprintf("Jour %d, menteurs", day), liars)
+			printGroup(fmt.Sprintf("Jour %d, honnêtes", day), honest)
+		}
+	}
 
 	// affichage des résultats de la simulation
-	fmt.Printf("Stratégie : %s | P_site = %.0f kW | %d bornes | %d véhicules\n\n", policy.Name(), *pSite, config.NbChargers, len(vehicles))
-	fmt.Println("Heure  Prix (€/kWh)  Puissance (kW)  Branchés")
-
-	tickHours := float64(config.TickMinutes) / 60.0
-	ticksPerHour := 60 / config.TickMinutes
-	totalKWh := 0.0  // énergie totale délivrée aux véhicules
-	totalCost := 0.0 // recette du parking
-	for _, h := range e.History() {
-		totalKWh += h.TotalPowerKW * tickHours
-		totalCost += h.TotalPowerKW * tickHours * h.Price
-		if h.Tick%ticksPerHour == 0 { // on affiche que le premier tick de chaque heure
-			fmt.Printf("%02dh00  %12.3f  %14.1f  %8d\n", h.Tick/ticksPerHour, h.Price, h.TotalPowerKW, h.PluggedVehicles)
-		}
+	if *days > 1 {
+		fmt.Printf("\nDétail du jour %d\n", *days)
 	}
-
-	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
-
-	// métriques de satisfaction
-	ds := make([]stats.Departure, 0, len(vehicles))
-	for _, v := range vehicles {
-		target := (v.TargetSoC - v.ArrivalSoC) * v.BatteryCapacity
-		stay := v.DepartTick - v.ArrivalTick
-		wait := stay // jamais chargé : il a attendu tout son séjour
-		if v.FirstChargeTick >= 0 {
-			wait = v.FirstChargeTick - v.ArrivalTick
-		}
-		ds = append(ds, stats.Departure{
-			ReceivedKWh: v.ReceivedKWh,
-			TargetKWh:   target,
-			MinKWh:      v.MinKWh,
-			WaitTicks:   wait,
-			StayTicks:   stay,
-			Paid:        v.PaidEur,
-			Budget:      v.BudgetEurKWh * target, // budget total : prix acceptable x énergie voulue
-			WWait:       v.WWait,
-			WCost:       v.WCost,
-			WDepart:     v.WDepart, // personne ne part en retard aujourd'hui
-		})
-	}
-
-	s := stats.Summarize(ds)
-	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
-	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
-	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
-	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+	printResults(e, vehicles, policy, *pSite)
 
 	// comparaison entre les menteurs et les honnêtes
 	if *liarShare > 0 {
-		var liars, honest []stats.Departure
-		for i, d := range ds {
-			if isLiar[i] {
-				liars = append(liars, d)
-			} else {
-				honest = append(honest, d)
-			}
-		}
+		liars, honest := splitLiars(simu.Departures(vehicles), isLiar)
 		fmt.Println()
 		printGroup(fmt.Sprintf("Menteurs (départ annoncé %.1f h plus tôt, WTP x %.1f)", *lieHours, *lieWTP), liars)
 		printGroup("Honnêtes", honest)
 	}
-
 }

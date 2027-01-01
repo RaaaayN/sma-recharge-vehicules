@@ -16,6 +16,8 @@ go run ./cmd/simulation -policy=edf -fleet=acn
 | `-psite` | puissance maximale du site, en kW | 40 |
 | `-n` | nombre de véhicules sur la journée | 30 |
 | `-seed` | graine (même graine = mêmes véhicules) | 42 |
+| `-days` | nombre de jours simulés. Les mêmes usagers reviennent chaque jour, avec les mêmes menteurs | 1 |
+| `-memory` | avec `-days` : le manager retient de combien chaque voiture part après l'heure annoncée. `corrige` : il ajoute ce retard à l'heure qu'elle annonce, ou `punit` : elle passe après les autres. Marche seulement avec `edf` et `llf` | non |
 | `-mix` | flotte `acn` : parts Urgent,Navetteur,Flexible, ex. `60,25,15` | `25,50,25` |
 | `-liars` | part des usagers qui mentent au manager (0 à 1), sur ce que disent `-lie` et `-liewtp` | 0 |
 | `-lie` | avance du départ annoncé par les menteurs, en heures (0 = ils disent la vérité) | 2 |
@@ -30,4 +32,6 @@ Avec des profils type parking centre-ville (beaucoup d'urgent) avec 30 % de ment
 ```bash
 go run ./cmd/simulation -policy=edf -fleet=acn -n 50 -mix=60,20,20 -liars=0.3
 go run ./cmd/simulation -policy=edf -fleet=acn -n 50 -mix=60,20,20 -liars=0.3 -lie=0
+# sur 5 jours avec un manager qui mémorise les retards et les corrige
+go run ./cmd/simulation -policy=edf -fleet=acn -n 50 -mix=60,20,20 -liars=0.3 -days=5 -memory=corrige
 ```
