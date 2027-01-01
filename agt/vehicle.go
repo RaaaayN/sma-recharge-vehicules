@@ -97,13 +97,15 @@ type Vehicle struct {
 	WWait, WCost, WDepart float64 // poids des pénalités de satisfaction
 
 	//arrivee et depart
-	ArrivalTick int
-	DepartTick  int
+	ArrivalTick        int
+	DepartTick         int // départ réel, le véhicule se débranche à ce tick
+	DeclaredDepartTick int // départ annoncé au manager (égal à DepartTick si l'usager est honnête)
 
 	//Caractere du proprietaire du vehicule
-	alpha float64 //coef de peut de la panne
-	beta  float64 //coef de pression du temps
-	gamma float64 //% du prix WTPmax a partir duquel il considère que c'est un prix bon marché
+	alpha  float64 //coef de peut de la panne
+	beta   float64 //coef de pression du temps
+	gamma  float64 //% du prix WTPmax a partir duquel il considère que c'est un prix bon marché
+	WTPLie float64 // facteur appliqué au prix max quand il répond au manager : 1 = honnête, 1,5 = fait croire qu'il accepte 50 % de plus
 
 	//Etat spatial sur parking
 	State             VehicleState
@@ -132,9 +134,11 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		TargetSoC:          targetSoC,
 		ArrivalTick:        arrTick,
 		DepartTick:         depTick,
+		DeclaredDepartTick: depTick, // par défaut c'est le vrai départ
 		alpha:              alpha,
 		beta:               beta,
 		gamma:              gamma,
+		WTPLie:             1, // par défaut, l'usager répond selon son vrai prix max
 		State:              VehicleUnplugged,
 		AssignedChargerID:  -1,
 		env:                env,
@@ -270,16 +274,21 @@ func (v *Vehicle) ComputeWTPMax(currentTick int) float64 {
 	return config.HomeRefPrice * (1 + v.alpha*math.Pow(1-v.CurrentSoC, 2) + v.beta*mu)
 }
 
+// WTPmax que l'usager fait croire au manager par ses réponses (égale à la vraie s'il est honnête)
+func (v *Vehicle) DeclaredWTPMax(currentTick int) float64 {
+	return v.WTPLie * v.ComputeWTPMax(currentTick)
+}
+
 // WTPfull
 func (v *Vehicle) ComputeWTPFull(currentTick int) float64 {
-	wtpMax := v.ComputeWTPMax(currentTick)
+	wtpMax := v.DeclaredWTPMax(currentTick)
 
 	return math.Max(config.HomeRefPrice, v.gamma*wtpMax)
 }
 
 // Puissance demandé par le vehicule par rapport au prix affiché par le parking
 func (v *Vehicle) ComputeRequestedPower(currentTick int, displayedPrice float64) float64 {
-	wtpMax := v.ComputeWTPMax(currentTick)
+	wtpMax := v.DeclaredWTPMax(currentTick)
 	wtpFull := v.ComputeWTPFull(currentTick)
 
 	if wtpMax <= 0.0 || displayedPrice >= wtpMax {
@@ -310,7 +319,7 @@ func (v *Vehicle) DeclareNeed() strategies.EVState {
 	return strategies.EVState{
 		ID:            v.ID,
 		ArrivalTick:   v.ArrivalTick,
-		DepartureTick: v.DepartTick,
+		DepartureTick: v.DeclaredDepartTick, // le manager ne connaît que le départ annoncé
 		EnergyNeedKWh: need,
 		MaxPowerKW:    useful,
 		SoC:           v.CurrentSoC,

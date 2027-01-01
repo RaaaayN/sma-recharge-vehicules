@@ -24,6 +24,7 @@ type VehicleSpec struct {
 	Profile     ProfileID
 	ArrivalTick int
 	DepartTick  int
+	PlannedTick int // départ annoncé dans ACN (égal à DepartTick si l'usager n'a rien saisi)
 	CapacityKWh float64
 	MaxPowerKW  float64
 	SoCArrival  float64
@@ -76,8 +77,14 @@ func (p *Pool) Sample(n int, seed uint64) []VehicleSpec {
 
 		// créneau : celui de la vraie session, arrondi au pas de 10 minutes
 		arrival := min(int(s.ArrivalH*60/config.TickMinutes), ticksPerDay-2)
-		stay := max(1, int(math.Round(s.DwellH*60/config.TickMinutes)))
+		stay := max(1, int(math.Round(s.StayH*60/config.TickMinutes)))
 		depart := min(arrival+stay, ticksPerDay-1) // la simulation s'arrête à minuit
+
+		// départ annoncé, entre l'arrivée et minuit
+		planned := depart
+		if s.DeclaredStayH > 0 {
+			planned = min(arrival+max(1, int(math.Round(s.DeclaredStayH*60/config.TickMinutes))), ticksPerDay-1)
+		}
 
 		// voiture : SoC voulu, puis une batterie assez grande pour avoir reçu l'énergie de la session
 		target := uniform(h.TargetSoC, rng.Float64())
@@ -88,6 +95,7 @@ func (p *Pool) Sample(n int, seed uint64) []VehicleSpec {
 			Profile:     pk.profile,
 			ArrivalTick: arrival,
 			DepartTick:  depart,
+			PlannedTick: planned,
 			CapacityKWh: battery.CapacityKWh,
 			MaxPowerKW:  battery.MaxPowerKW,
 			SoCArrival:  target - energy/battery.CapacityKWh, // le seul chiffre déduit: ce qu'il restait avant de charger
@@ -180,11 +188,15 @@ func pickWeighted(classes []BatteryClass, rng *rand.Rand) BatteryClass {
 func uniform(bounds [2]float64, u float64) float64 { return bounds[0] + (bounds[1]-bounds[0])*u }
 
 // BuildFleet transforme les fiches en agents véhicules, prêts à être lancés dans la simulation.
-func BuildFleet(specs []VehicleSpec, e agt.VehicleEnv) []*agt.Vehicle {
+// Avec acnDeparture, les usagers annoncent le départ saisi dans ACN
+func BuildFleet(specs []VehicleSpec, acnDeparture bool, e agt.VehicleEnv) []*agt.Vehicle {
 	vehicles := make([]*agt.Vehicle, len(specs))
 	for i, s := range specs {
 		vehicles[i] = agt.NewVehicle(s.ID, s.CapacityKWh, s.MaxPowerKW, s.SoCArrival, s.SoCTarget,
 			s.ArrivalTick, s.DepartTick, s.Alpha, s.Beta, s.Gamma, e)
+		if acnDeparture {
+			vehicles[i].DeclaredDepartTick = s.PlannedTick
+		}
 		vehicles[i].Profile = s.Profile.String()
 		vehicles[i].MinKWh = s.MinKWh
 		vehicles[i].BudgetEurKWh = s.BudgetEurKWh
@@ -195,12 +207,12 @@ func BuildFleet(specs []VehicleSpec, e agt.VehicleEnv) []*agt.Vehicle {
 
 // WriteCSV écrit le dataset de véhicules (une ligne par véhicule).
 func WriteCSV(path string, specs []VehicleSpec) error {
-	text := "id,profil,arrivee_tick,depart_tick,arrivee_h,depart_h,capacite_kwh,puissance_max_kw,soc_arrivee,soc_cible,energie_kwh,alpha,beta,gamma,emin_kwh,budget_eur_kwh,w_attente,w_cout,w_depart\n"
+	text := "id,profil,arrivee_tick,depart_tick,arrivee_h,depart_h,capacite_kwh,puissance_max_kw,soc_arrivee,soc_cible,energie_kwh,alpha,beta,gamma,emin_kwh,budget_eur_kwh,w_attente,w_cout,w_depart,depart_prevu_tick,depart_prevu_h\n"
 	for _, s := range specs {
-		text += fmt.Sprintf("%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+		text += fmt.Sprintf("%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f\n",
 			s.ID, s.Profile, s.ArrivalTick, s.DepartTick, tickToHour(s.ArrivalTick), tickToHour(s.DepartTick),
 			s.CapacityKWh, s.MaxPowerKW, s.SoCArrival, s.SoCTarget, s.EnergyNeedKWh(), s.Alpha, s.Beta, s.Gamma,
-			s.MinKWh, s.BudgetEurKWh, s.WWait, s.WCost, s.WDepart)
+			s.MinKWh, s.BudgetEurKWh, s.WWait, s.WCost, s.WDepart, s.PlannedTick, tickToHour(s.PlannedTick))
 	}
 	return writeFile(path, text)
 }
@@ -210,12 +222,12 @@ func FleetSummary(specs []VehicleSpec) string {
 	text := fmt.Sprintf("%-10s %4s %10s %10s %10s %12s\n", "profil", "n", "arrivée(h)", "séjour(h)", "besoin kWh", "SoC arrivée")
 	for p := 0; p < NbProfiles; p++ {
 		n := 0
-		var arrival, dwell, energy, soc float64
+		var arrival, stay, energy, soc float64
 		for _, s := range specs {
 			if s.Profile == ProfileID(p) {
 				n++
 				arrival += tickToHour(s.ArrivalTick)
-				dwell += tickToHour(s.DepartTick - s.ArrivalTick)
+				stay += tickToHour(s.DepartTick - s.ArrivalTick)
 				energy += s.EnergyNeedKWh()
 				soc += s.SoCArrival
 			}
@@ -225,7 +237,7 @@ func FleetSummary(specs []VehicleSpec) string {
 			continue
 		}
 		k := float64(n)
-		text += fmt.Sprintf("%-10s %4d %10.1f %10.1f %10.1f %11.0f%%\n", ProfileID(p), n, arrival/k, dwell/k, energy/k, 100*soc/k)
+		text += fmt.Sprintf("%-10s %4d %10.1f %10.1f %10.1f %11.0f%%\n", ProfileID(p), n, arrival/k, stay/k, energy/k, 100*soc/k)
 	}
 	return text
 }
