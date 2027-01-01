@@ -5,7 +5,7 @@
 //	véhicules, manager), lance une journée de simulation avec la politique
 //	et le scénario choisis en ligne de commande, puis affiche un résumé.
 //
-// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -days, -memory, -mix, -liars, -lie, -liewtp, -declared (voir README)
+// OPTIONS : -policy, -fleet (random|acn), -psite (kW), -n, -seed, -days, -memory, -mix, -liars, -lie, -liewtp, -adapt, -declared (voir README)
 // EXEMPLES :
 //   go run ./cmd/simulation -policy=edf          (prix fixe + EDF)
 //   go run ./cmd/simulation -policy=market       (pricing)
@@ -13,6 +13,7 @@
 //   go run ./cmd/simulation -policy=edf -fleet=acn -psite=25 -n 60 (EDF, flotte ACN, site 25 kW, 60 véhicules)
 //   go run ./cmd/simulation -policy=fcfs -fleet=acn -mix=60,25,15 (FCFS, flotte ACN avec 60 % Urgent, 25 % Navetteur, 15 % Flexible)
 //   go run ./cmd/simulation -policy=edf -fleet=acn -liars=0.3 -days=5 -memory=corrige (30 % de menteurs, 5 jours, le manager retient qui part en retard)
+//   go run ./cmd/simulation -policy=edf -fleet=acn -liars=0.3 -days=60 -adapt (30 % des usagers peuvent mentir : ils disent la vérité le 1er jour, puis décident chaque jour)
 
 package main
 
@@ -21,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"os"
 	"strings"
 
@@ -147,6 +149,17 @@ func printGroup(name string, ds []stats.Departure) {
 	fmt.Printf("%s, %d véhicules : satisfaction %.2f | échec critique %.0f %% | prix payé %.3f €/kWh\n", name, len(ds), s.MeanScore, s.CriticalRate*100, paid/max(received, 0.001)) // prix moyen par kwH, max évite de diviser par 0 si personne n'a chargé
 }
 
+// printDay résume une journée en une ligne (honnêtes : tous ceux qui ont dit la vérité ce jour-là)
+func printDay(day int, vehicles []*agt.Vehicle, isLiar []bool) {
+	liars, honest := splitLiars(simu.Departures(vehicles), isLiar)
+	l, h := stats.Summarize(liars), stats.Summarize(honest)
+	fmt.Printf("Jour %d : %d menteurs sur %d", day, len(liars), len(vehicles))
+	if len(liars) > 0 { // certains jours, personne ne ment
+		fmt.Printf(" | menteurs : satisfaction %.2f, échec critique %.0f %%", l.MeanScore, l.CriticalRate*100)
+	}
+	fmt.Printf(" | honnêtes : satisfaction %.2f, échec critique %.0f %%\n", h.MeanScore, h.CriticalRate*100)
+}
+
 // runDay simule une journée entière, de minuit à minuit
 func runDay(e *env.Environment, chargers []env.Charger, vehicles []*agt.Vehicle, policy agt.ChargingPolicy, memory *agt.Memory, pSite float64) {
 	e.SetVehicles(vehicles)
@@ -160,6 +173,20 @@ func runDay(e *env.Environment, chargers []env.Charger, vehicles []*agt.Vehicle,
 	ctx, cancel := context.WithCancel(context.Background()) // signal d'arrêt partagé par toutes les goroutines
 	defer cancel()                                          // on arrête les goroutines des agents à la fin de la journée
 	sim.Run(ctx)
+}
+
+// le manager retient les retards et chaque usager retient ce que son choix lui a rapporté
+func learnDay(vehicles []*agt.Vehicle, isLiar []bool, memory *agt.Memory, experiences []agt.Experience) {
+	if memory != nil {
+		// le manager connaît maintenant la vraieheure de départ et il retient le retard
+		for _, v := range vehicles {
+			memory.Learn(v.ID, v.DeclaredDepartTick, v.DepartTick) // numéro, heure annoncée, vraie heure
+		}
+	}
+
+	for i, d := range simu.Departures(vehicles) {
+		experiences[i].Learn(isLiar[i], stats.Score(d))
+	}
 }
 
 // printResults affiche le détail d'une journée : tableau heure par heure, recette et satisfaction
@@ -202,6 +229,7 @@ func main() {
 	liarShare := flag.Float64("liars", 0, "part des usagers qui mentent au manager (0 à 1) avec -lie et -liewtp")
 	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
 	lieWTP := flag.Float64("liewtp", 1, "les menteurs répondent au marché comme si leur prix max était multiplié par ce facteur (1 : ils disent la vérité)")
+	adapt := flag.Bool("adapt", false, "avec -days et -liars : le 1er jour, tout le monde dit la vérité. Ensuite, les menteurs essaient de mentir de temps en temps, et continuent si ça leur réussit")
 	declared := flag.String("declared", "vrai", "départ annoncé par les usagers honnêtes : vrai (leur vrai départ) ou acn (celui saisi dans ACN-Data)")
 
 	flag.Parse()
@@ -225,30 +253,35 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if *adapt && (*days < 2 || *liarShare == 0) {
+		log.Fatal("-adapt a besoin de menteurs et de plusieurs jours. Par exemple -liars=0.3 -days=60")
+	}
+	canLie := simu.DrawLiars(*n, *liarShare, *seed)      // avec -adapt, seuls ces usagers peuvent mentir
+	experiences := make([]agt.Experience, *n)            // ce que chaque usager a retenu des jours précédents
+	rng := rand.New(rand.NewPCG(*seed, 8))               // hasard dans les choix des usagers
+	lieTicks := int(*lieHours * 60 / config.TickMinutes) // avance annoncée par les menteurs
+
 	// à la fin de la boucle ces variables contiendront le dernier jour
 	var e *env.Environment
 	var vehicles []*agt.Vehicle
 	var isLiar []bool
 
-	// chaque jour, les mêmes usagers reviennent (même graine, mêmes menteurs), et seule la mémoire du manager est gardée
+	// chaque jour, les mêmes usagers reviennent (même graine, mêmes menteurs) et on garde la mémoire du manager et des usagers
 	for day := 1; day <= *days; day++ {
-		chargers := env.NewACChargers(config.NbChargers)                                                    // on crée le bon nombre de bornes
-		e = env.NewEnvironment(chargers)                                                                    // on crée l'environnement avec les bornes
-		vehicles = chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e)                          // on génère la flotte de véhicules
-		isLiar = simu.MakeLiars(vehicles, *liarShare, int(*lieHours*60/config.TickMinutes), *lieWTP, *seed) // on tire au hasard les menteurs (départ annoncé et WTP)
+		chargers := env.NewACChargers(config.NbChargers)                           // on crée le bon nombre de bornes
+		e = env.NewEnvironment(chargers)                                           // on crée l'environnement avec les bornes
+		vehicles = chooseFleet(*fleetName, *n, *seed, *mix, *declared == "acn", e) // on génère la flotte de véhicules
+		if *adapt {
+			isLiar = simu.ChooseLiars(vehicles, canLie, experiences, lieTicks, *lieWTP, rng) // chacun décide
+		} else {
+			isLiar = simu.MakeLiars(vehicles, *liarShare, lieTicks, *lieWTP, *seed) // on tire au hasard les menteurs (départ annoncé et WTP)
+		}
 		runDay(e, chargers, vehicles, policy, memory, *pSite)
 
-		if memory != nil {
-			// le manager connaît maintenant la vraieheure de départ et il retient le retard
-			for _, v := range vehicles {
-				memory.Learn(v.ID, v.DeclaredDepartTick, v.DepartTick) // numéro, heure annoncée, vraie heure
-			}
-		}
 		if *days > 1 {
-			liars, honest := splitLiars(simu.Departures(vehicles), isLiar)
-			printGroup(fmt.Sprintf("Jour %d, menteurs", day), liars)
-			printGroup(fmt.Sprintf("Jour %d, honnêtes", day), honest)
+			printDay(day, vehicles, isLiar)
 		}
+		learnDay(vehicles, isLiar, memory, experiences)
 	}
 
 	// affichage des résultats de la simulation
