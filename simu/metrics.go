@@ -29,6 +29,7 @@ func Departures(vehicles []*agt.Vehicle) []stats.Departure {
 			WWait:       v.WWait,
 			WCost:       v.WCost,
 			WDepart:     v.WDepart,
+			GaveUp:      v.GaveUp,
 		})
 	}
 	return ds
