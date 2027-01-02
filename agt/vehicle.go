@@ -90,7 +90,8 @@ type Vehicle struct {
 	PaidEur         float64 // montant payé
 	FirstChargeTick int     // -1 tant que le véhicule n'a jamais chargé
 
-	GaveUp bool // a renoncé à attendre une borne
+	GaveUp     bool // a renoncé à attendre une borne
+	GaveUpTick int  // tick où il a renoncé (valable si GaveUp)
 
 	// Rayan :profil de l'usager (rempli par simu.GenerateFleet)
 	Profile               string
@@ -144,6 +145,7 @@ func NewVehicle(id int, batCapKWh, maxPowerAccKW, curSoC, targetSoC float64, arr
 		ArrivalSoC:         curSoC,
 		FirstChargeTick:    -1,    //ne jamais chargé au départ
 		GaveUp:             false, // a renoncé à attendre une borne
+		GaveUpTick:         -1,  // tick où il a renoncé (valable si GaveUp)
 	}
 }
 
@@ -180,8 +182,9 @@ func (v *Vehicle) Deliberate() {
 		neededKWh := v.BatteryCapacity * (v.TargetSoC - v.CurrentSoC)
 
 		// jamais branché et patience dépassée : il renonce à la charge
-		if v.State == VehicleUnplugged && v.FirstChargeTick < 0 && v.perceivedTick < v.DepartTick && v.perceivedTick-v.ArrivalTick > v.patience() {
+		if !v.GaveUp && v.State == VehicleUnplugged && v.FirstChargeTick < 0 && v.perceivedTick < v.DepartTick && v.perceivedTick-v.ArrivalTick > v.patience() {
 			v.GaveUp = true
+			v.GaveUpTick = v.perceivedTick
 		}
 
 		if v.State == VehiclePlugged && (v.perceivedTick >= v.DepartTick || neededKWh <= 0.01) {

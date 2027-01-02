@@ -17,6 +17,8 @@ func Departures(vehicles []*agt.Vehicle) []stats.Departure {
 		wait := stay // jamais chargé : il a attendu tout son séjour
 		if v.FirstChargeTick >= 0 {
 			wait = v.FirstChargeTick - v.ArrivalTick
+		} else if v.GaveUp {
+			wait = v.GaveUpTick - v.ArrivalTick // il n'attend plus après avoir renoncé
 		}
 		ds = append(ds, stats.Departure{
 			ReceivedKWh: v.ReceivedKWh,
