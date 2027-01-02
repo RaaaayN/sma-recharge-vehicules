@@ -34,7 +34,7 @@ const (
 // Scénario simulé
 const (
 	NbChargers       = 15   // nombre de bornes AC du parking
-	NbVehicles       = 30   // nombre de véhicules sur la journée
+	NbVehicles       = 50   // nombre de véhicules sur la journée (parking de centre-ville)
 	FixedPriceEurKWh = 0.20 // prix affiché par le parking en mode prix fixe
 	Seed             = 42   // graine aléatoire : même graine = mêmes voitures
 	KWhPerVehicle    = 0.17 // quantité d'énergie à fournir à chaque véhicule pour atteindre son objectif de charge

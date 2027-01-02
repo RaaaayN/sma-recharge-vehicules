@@ -59,6 +59,7 @@ type ParkingManager struct {
 	ID             int
 	MaxSitePowerKW float64
 	Policy         ChargingPolicy // j'ai retiré MaxPriceMarket et PriceStep pcq ils sont utilisés directement dans MarketPolicy
+	Memory         *Memory        // ce que le manager a retenu des jours précédents (nil : il croit toutes les heures annoncées)
 
 	env ManagerEnv
 	Cin chan Message
@@ -129,6 +130,9 @@ func (pm *ParkingManager) Percept(msg Message) {
 	case PowerRequest:
 		ev := msg.EV
 		ev.ID = msg.From // on s'assure que l'ID du véhicule est bien celui de l'expéditeur du message
+		if pm.Memory != nil {
+			ev.DepartureTick = pm.Memory.Believe(ev) // le manager ne croit pas forcément l'heure annoncée
+		}
 		pm.answers = append(pm.answers, ev)
 		pm.responsesCount++
 	}

@@ -28,7 +28,7 @@ const (
 // Première ligne du fichier de sessions et ligne d'en-tête des colonnes.
 const (
 	sessionsComment = "# Sessions réelles d'ACN-Data (Caltech), nettoyées. Source : Lee, Li, Low, \"ACN-Data: Analysis and Applications of an Open EV Charging Dataset\", ACM e-Energy 2019.\n"
-	sessionsHeader  = "arrivee_h,sejour_h,energie_kwh,sejour_prevu_h"
+	sessionsHeader  = "arrivee_h,sejour_h,energie_kwh,sejour_prevu_h,usager"
 )
 
 // LoadReport compte ce qui a été lu et ce qui a été écarté
@@ -53,6 +53,7 @@ type acnSession struct {
 	ConnectionTime string  `json:"connectionTime"` // heure de branchement (UTC)
 	DisconnectTime string  `json:"disconnectTime"` // heure de débranchement (UTC)
 	KWhDelivered   float64 `json:"kWhDelivered"`   // énergie livrée
+	UserID         string  `json:"userID"`         // numéro anonyme de l'usager (vide s'il n'est pas connu)
 
 	// ce que l'usager a saisi dans l'application, dans l'ordre (vide s'il n'a rien saisi)
 	UserInputs []struct {
@@ -137,6 +138,7 @@ func LoadACN(path string) ([]Session, LoadReport, error) {
 			StayH:         stay,
 			EnergyKWh:     item.KWhDelivered,
 			DeclaredStayH: item.declaredStayH(start),
+			User:          item.UserID,
 		})
 	}
 	report.Kept = len(sessions)
@@ -147,7 +149,7 @@ func LoadACN(path string) ([]Session, LoadReport, error) {
 func WriteSessions(path string, sessions []Session) error {
 	text := sessionsComment + sessionsHeader + "\n"
 	for _, s := range sessions {
-		text += fmt.Sprintf("%.3f,%.3f,%.3f,%.3f\n", s.ArrivalH, s.StayH, s.EnergyKWh, s.DeclaredStayH)
+		text += fmt.Sprintf("%.3f,%.3f,%.3f,%.3f,%s\n", s.ArrivalH, s.StayH, s.EnergyKWh, s.DeclaredStayH, s.User)
 	}
 	return writeFile(path, text)
 }
@@ -176,8 +178,8 @@ func ReadSessions(path string) ([]Session, error) {
 		}
 
 		columns := strings.Split(line, ",")
-		if len(columns) != 4 {
-			return nil, fmt.Errorf("%s, ligne %d : %d colonnes au lieu de 4", path, i+1, len(columns))
+		if len(columns) != 5 {
+			return nil, fmt.Errorf("%s, ligne %d : %d colonnes au lieu de 5", path, i+1, len(columns))
 		}
 		arrival, err1 := strconv.ParseFloat(columns[0], 64)
 		stay, err2 := strconv.ParseFloat(columns[1], 64)
@@ -186,7 +188,7 @@ func ReadSessions(path string) ([]Session, error) {
 		if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
 			return nil, fmt.Errorf("%s, ligne %d : nombre illisible dans %q", path, i+1, line)
 		}
-		sessions = append(sessions, Session{ArrivalH: arrival, StayH: stay, EnergyKWh: energy, DeclaredStayH: planned})
+		sessions = append(sessions, Session{ArrivalH: arrival, StayH: stay, EnergyKWh: energy, DeclaredStayH: planned, User: columns[4]})
 	}
 	if len(sessions) == 0 {
 		return nil, fmt.Errorf("aucune session dans %q", path)

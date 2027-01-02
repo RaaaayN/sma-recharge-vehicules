@@ -16,11 +16,11 @@ import (
 	"testing"
 )
 
-// runDay lance une journée complète avec la politique donnée (même scénario que le main pour le moment)
+// runDay lance une journée complète avec la politique donnée (flotte aléatoire, 30 véhicules)
 func runDay(policy agt.ChargingPolicy) (*env.Environment, []*agt.Vehicle) {
 	chargers := env.NewACChargers(config.NbChargers)
 	e := env.NewEnvironment(chargers)
-	vehicles := GenerateFleet(config.NbVehicles, config.Seed, e)
+	vehicles := GenerateFleet(30, config.Seed, e)
 	e.SetVehicles(vehicles)
 	pm := agt.NewParkingManager(0, e, config.NbChargers, policy)
 	sim := NewSimulationMA(e, pm, vehicles, chargers)

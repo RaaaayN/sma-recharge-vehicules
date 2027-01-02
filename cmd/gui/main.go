@@ -65,7 +65,7 @@ func realDay(policyName, fleetName string, n int, seed uint64, mix string, pSite
 
 func main() {
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal ou hybrid-<stratégie>")
-	fleetName := flag.String("fleet", "random", "random ou acn")
+	fleetName := flag.String("fleet", "acn", "random ou acn")
 	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules")
 	seed := flag.Uint64("seed", config.Seed, "graine")

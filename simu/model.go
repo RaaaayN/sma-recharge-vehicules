@@ -48,6 +48,7 @@ type Session struct {
 	StayH         float64 // durée de branchement (h)
 	EnergyKWh     float64 // énergie livrée (kWh)
 	DeclaredStayH float64 // durée de séjour annoncée par l'usager en se branchant (h), 0 s'il n'a rien saisi
+	User          string  // numéro anonyme de l'usager dans ACN, le même à chaque visite (vide s'il n'est pas connu)
 }
 
 // classify range une session dans un profil d'après son urgence,
@@ -89,7 +90,7 @@ type Hypotheses struct {
 // c'est la vraie session (urgence, niveau de batterie) qui fait la différence entre un Urgent et un Flexible.
 func DefaultHypotheses() Hypotheses {
 	return Hypotheses{
-		Weights: [NbProfiles]float64{0.25, 0.50, 0.25}, // un site de bureaux est dominé par les navetteurs
+		Weights: [NbProfiles]float64{0.60, 0.20, 0.20}, // centre-ville : surtout des séjours courts (bureaux : 0.25, 0.50, 0.25)
 		Batteries: []BatteryClass{
 			{CapacityKWh: 40, MaxPowerKW: 7.4, Weight: 0.30}, // citadines
 			{CapacityKWh: 52, MaxPowerKW: 7.4, Weight: 0.30}, // compactes
