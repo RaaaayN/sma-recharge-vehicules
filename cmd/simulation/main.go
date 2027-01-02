@@ -242,6 +242,7 @@ func printResults(e *env.Environment, vehicles []*agt.Vehicle, policy agt.Chargi
 	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
 	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
 	fmt.Printf("Indice de Jain : %.2f\n", s.Jain)
+	fmt.Printf("Abandons : %.0f %%\n", s.AbandonRate*100)
 }
 
 func main() {

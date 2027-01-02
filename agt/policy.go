@@ -57,8 +57,17 @@ func (m MarketPolicy) Decide(tick int, price, pSiteKW float64, answers []strateg
 		alloc[a.ID] = a.MaxPowerKW
 	}
 
-	// cas où la demande est inférieure à l'offre en puissance ou qu'on a atteint le prix max : on arrête le marché et on alloue la puissance demandée à chaque voiture
-	if total <= pSiteKW || price >= m.MaxPrice {
+	// cas où la demande tient dans la puissance du site : chacun reçoit ce qu'il demande
+	if total <= pSiteKW {
+		return true, price, alloc
+	}
+
+	// cas où le prix max est atteint mais la demande dépasse encore P_site : on réduit toutes les demandes du même pourcentage pour respecter la puissance du site
+	if price >= m.MaxPrice {
+		ratio := pSiteKW / total
+		for id := range alloc {
+			alloc[id] *= ratio
+		}
 		return true, price, alloc
 	}
 
