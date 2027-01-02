@@ -54,6 +54,10 @@ On classe chaque session selon son **urgence μ** : la part du séjour qu'il fau
 | Flexible | sinon, μ < 0,12 | 455 |
 | Navetteur | tout le reste | 650 |
 
+- 3 h sépare les visites courtes des journées de travail car dans ACN, les séjours les plus fréquents durent entre 1 et 2 h ou entre 8 et 9 h.
+- μ = 0,40 : quand les 15 bornes sont prises, partager également les 40 kW du parking donne 2,7 kW par voiture. Une voiture avec μ = 0,40 a besoin de 0,40 x 7,4 soit 3 kW en moyenne : ça ne suffit pas, elle doit être prioritaire.
+- μ = 0,12 : la voiture passe moins de 1/8 de son séjour à charger (par exemple moins d'1 h sur 8 h). Elle a donc beaucoup de marge et peut attendre.
+
 ## 6. Tirage de la flotte (`simu/sample.go`)
 
 1. Nombre de véhicules par profil selon les parts des hypothèses. Pour 50 véhicules : 30 Urgents, 10 Navetteurs, 10 Flexibles.
@@ -69,11 +73,11 @@ On classe chaque session selon son **urgence μ** : la part du séjour qu'il fau
 
 ## 7. Hypothèses
 
-ACN ne contient que l'arrivée, le départ et l'énergie. Le reste est choisi par nous, avant les simulations, sans être ajusté pour favoriser une stratégie. On les fera varier pour vérifier que le classement des stratégies n'en dépend pas. Tout est dans `simu/model.go` : pour un autre scénario, on modifie `pool.Hyp` avant de tirer la flotte.
+D'ACN, on utilise l'arrivée, le départ (annoncé et réel), l'énergie et le numéro d'usager. Le reste est choisi par nous, sans être ajusté pour favoriser une stratégie. Tout est dans `simu/model.go` : pour un autre scénario, on modifie `pool.Hyp` avant de tirer la flotte.
 
 | Valeur | Pourquoi |
 |---|---|
-| Seuils des profils : 3 h, μ = 0,40 et 0,12 | 0,12 ≈ 1/8 : moins d'une heure de charge par journée de 8 h |
+| Seuils des profils : 3 h, μ = 0,40 et 0,12 | voir section 5 |
 | Parts des profils : 60 / 20 / 20 % | parking de centre-ville, surtout des séjours courts. Pour un parking de bureaux : `-n 30 -mix=25,50,25` |
 | Batteries : 40, 52, 60, 75 kWh (30, 30, 25, 15 %), chargeur 7,4 ou 11 kW | citadines, compactes, berlines, SUV |
 | SoC voulu : 80 à 90 % | on charge rarement à 100 % au quotidien |
