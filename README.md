@@ -76,6 +76,26 @@ Et pour étudier les menteurs :
 | `-adapt` | avec `-days` et `-liars`, tout le monde est honnête le premier jour, puis les menteurs essaient de mentir et continuent si ça leur réussit | non |
 | `-declared` | départ annoncé par les usagers honnêtes : `vrai`, ou `acn` pour celui saisi dans ACN-Data. Avec `acn` et `-days`, ils refont leurs vraies visites (par exemple `-days=10`) | `vrai` |
 
+
+## Organisation du code
+
+```
+├── agt/           les agents : véhicules et manager, messages, politiques de prix, mémoire
+├── strategies/    les stratégies de répartition de la puissance (EDF, LLF, FCFS…)
+├── env/           l'environnement : horloge, parking et bornes
+├── battery/       la charge de la batterie
+├── simu/          la création de la flotte, les menteurs et le déroulement d'une journée
+├── stats/         les mesures : satisfaction, échec critique, équité
+├── config/        les paramètres (puissance du site, nombre de bornes…)
+├── cmd/
+│   ├── simulation/    lance la simulation dans le terminal
+│   ├── gui/           lance l'interface graphique
+│   └── fit/           prépare les données ACN
+├── web/           les pages de l'interface
+├── data/          les sessions ACN nettoyées et un exemple de flotte
+└── docs/          l'explication du dataset et la note d'intention
+```
+
 ## Utilisation de l'IA
 
 
