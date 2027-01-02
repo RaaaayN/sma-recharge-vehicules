@@ -179,10 +179,9 @@ func main() {
 	fmt.Printf("Recette du parking : %.2f €\n", totalCost)
 
 	// métriques de satisfaction
-	s := stats.Summarize(simu.Departures(vehicles))
+	ds := simu.Departures(vehicles)
+	s := stats.Summarize(ds)
 
-
-	
 	fmt.Printf("\nObjectif atteint : %.0f %%\n", s.TargetRate*100)
 	fmt.Printf("Échec critique (sous le minimum) : %.0f %%\n", s.CriticalRate*100)
 	fmt.Printf("Satisfaction moyenne : %.2f | 10e centile : %.2f\n", s.MeanScore, s.P10Score)
