@@ -2,7 +2,7 @@ package config
 
 // Cste pour vehicle.go
 const (
-	HomeRefPrice = 0.17 // Tarif de référence à domicile --> Benoit
+	HomeRefPrice = 0.19 // Tarif de référence à domicile --> Benoit
 )
 
 //Cste pour manager.go
