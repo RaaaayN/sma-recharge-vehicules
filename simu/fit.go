@@ -1,7 +1,7 @@
 // Lit les vraies données de recharge (ACN-Data, Caltech) et en tire la liste des sessions propres
 // on part de l'export JSON du site  https://ev.caltech.edu/dataset et on en fait un fichier CSV nettoyé
 
-// ACN donne l'heure d'arrivée, la durée de branchement, l'énergie livrée.
+// ACN donne l'heure d'arrivée, la durée de branchement, l'énergie livrée et l'heure de départ annoncée par l'usager.
 //
 // utilisation : go run ./cmd/fit -acn ../acndata_caltech_2019.json
 // sources:  Lee, Li, Low, "ACN-Data: Analysis and Applications of an Open EV Charging Dataset", ACM e-Energy 2019)
@@ -20,15 +20,15 @@ import (
 
 const (
 	acnTimezone   = "America/Los_Angeles" // fuseau de Caltech
-	minDwellH     = 0.25                  // on ignore les branchements de moins de 15 min
-	maxDwellH     = 24.0                  // et ceux de plus de 24 h (oublis)
+	minStayH      = 0.25                  // on ignore les branchements de moins de 15 min
+	maxStayH      = 24.0                  // et ceux de plus de 24 h (oublis)
 	minSessionKWh = 1.0                   // on ignore les sessions qui livrent moins de 1 kWh
 )
 
 // Première ligne du fichier de sessions et ligne d'en-tête des colonnes.
 const (
 	sessionsComment = "# Sessions réelles d'ACN-Data (Caltech), nettoyées. Source : Lee, Li, Low, \"ACN-Data: Analysis and Applications of an Open EV Charging Dataset\", ACM e-Energy 2019.\n"
-	sessionsHeader  = "arrivee_h,sejour_h,energie_kwh"
+	sessionsHeader  = "arrivee_h,sejour_h,energie_kwh,sejour_prevu_h"
 )
 
 // LoadReport compte ce qui a été lu et ce qui a été écarté
@@ -36,7 +36,7 @@ type LoadReport struct {
 	Total     int // sessions dans le fichier
 	Kept      int // sessions utilisées
 	BadTime   int // horodatage absent ou illisible
-	BadDwell  int // durée hors de [minDwellH ; maxDwellH]
+	BadStay   int // durée hors de [minStayH ; maxStayH]
 	LowEnergy int // énergie livrée < minSessionKWh
 	Weekend   int // week-end (on ne garde que lundi à vendredi)
 	Overnight int // séjour qui passe minuit (la simulation dure une journée)
@@ -44,15 +44,33 @@ type LoadReport struct {
 
 func (r LoadReport) String() string {
 	return fmt.Sprintf("sessions lues : %d, retenues : %d (écartées : %d horodatage invalide, %d durée hors bornes, %d énergie trop faible, %d week-end, %d séjours passant minuit)\n",
-		r.Total, r.Kept, r.BadTime, r.BadDwell, r.LowEnergy, r.Weekend, r.Overnight)
+		r.Total, r.Kept, r.BadTime, r.BadStay, r.LowEnergy, r.Weekend, r.Overnight)
 }
 
 // acnSession est une session telle qu'elle est écrite dans l'export JSON d'ACN.
-// On ne déclare que les 3 champs utiles : le reste de l'export est ignoré.
+// On ne déclare que les champs utiles : le reste de l'export est ignoré.
 type acnSession struct {
 	ConnectionTime string  `json:"connectionTime"` // heure de branchement (UTC)
 	DisconnectTime string  `json:"disconnectTime"` // heure de débranchement (UTC)
 	KWhDelivered   float64 `json:"kWhDelivered"`   // énergie livrée
+
+	// ce que l'usager a saisi dans l'application, dans l'ordre (vide s'il n'a rien saisi)
+	UserInputs []struct {
+		RequestedDeparture string `json:"requestedDeparture"` // heure de départ annoncée (UTC)
+	} `json:"userInputs"`
+}
+
+// declaredStayH renvoie la durée de séjour annoncée en h ou 0 si rien n'a été saisi
+func (s acnSession) declaredStayH(start time.Time) float64 {
+	if len(s.UserInputs) == 0 {
+		return 0
+	}
+	// on lit la première heure saisie format RFC1123)
+	planned, err := time.Parse(time.RFC1123, s.UserInputs[0].RequestedDeparture)
+	if err != nil {
+		return 0
+	}
+	return planned.Sub(start).Hours()
 }
 
 // acnFile est le fichier d'export entier : un objet {"_items": [ ...les sessions... ]}.
@@ -92,9 +110,9 @@ func LoadACN(path string) ([]Session, LoadReport, error) {
 			report.BadTime++
 			continue
 		}
-		dwell := end.Sub(start).Hours()
-		if dwell < minDwellH || dwell > maxDwellH {
-			report.BadDwell++
+		stay := end.Sub(start).Hours()
+		if stay < minStayH || stay > maxStayH {
+			report.BadStay++
 			continue
 		}
 		if item.KWhDelivered < minSessionKWh {
@@ -115,9 +133,10 @@ func LoadACN(path string) ([]Session, LoadReport, error) {
 		}
 
 		sessions = append(sessions, Session{
-			ArrivalH:  float64(localStart.Hour()) + float64(localStart.Minute())/60 + float64(localStart.Second())/3600,
-			DwellH:    dwell,
-			EnergyKWh: item.KWhDelivered,
+			ArrivalH:      float64(localStart.Hour()) + float64(localStart.Minute())/60 + float64(localStart.Second())/3600,
+			StayH:         stay,
+			EnergyKWh:     item.KWhDelivered,
+			DeclaredStayH: item.declaredStayH(start),
 		})
 	}
 	report.Kept = len(sessions)
@@ -128,7 +147,7 @@ func LoadACN(path string) ([]Session, LoadReport, error) {
 func WriteSessions(path string, sessions []Session) error {
 	text := sessionsComment + sessionsHeader + "\n"
 	for _, s := range sessions {
-		text += fmt.Sprintf("%.3f,%.3f,%.3f\n", s.ArrivalH, s.DwellH, s.EnergyKWh)
+		text += fmt.Sprintf("%.3f,%.3f,%.3f,%.3f\n", s.ArrivalH, s.StayH, s.EnergyKWh, s.DeclaredStayH)
 	}
 	return writeFile(path, text)
 }
@@ -157,16 +176,17 @@ func ReadSessions(path string) ([]Session, error) {
 		}
 
 		columns := strings.Split(line, ",")
-		if len(columns) != 3 {
-			return nil, fmt.Errorf("%s, ligne %d : %d colonnes au lieu de 3", path, i+1, len(columns))
+		if len(columns) != 4 {
+			return nil, fmt.Errorf("%s, ligne %d : %d colonnes au lieu de 4", path, i+1, len(columns))
 		}
 		arrival, err1 := strconv.ParseFloat(columns[0], 64)
-		dwell, err2 := strconv.ParseFloat(columns[1], 64)
+		stay, err2 := strconv.ParseFloat(columns[1], 64)
 		energy, err3 := strconv.ParseFloat(columns[2], 64)
-		if err1 != nil || err2 != nil || err3 != nil {
+		planned, err4 := strconv.ParseFloat(columns[3], 64)
+		if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
 			return nil, fmt.Errorf("%s, ligne %d : nombre illisible dans %q", path, i+1, line)
 		}
-		sessions = append(sessions, Session{ArrivalH: arrival, DwellH: dwell, EnergyKWh: energy})
+		sessions = append(sessions, Session{ArrivalH: arrival, StayH: stay, EnergyKWh: energy, DeclaredStayH: planned})
 	}
 	if len(sessions) == 0 {
 		return nil, fmt.Errorf("aucune session dans %q", path)
