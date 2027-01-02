@@ -11,6 +11,7 @@ type Departure struct {
 	WaitTicks, StayTicks           int
 	Paid, Budget                   float64
 	DepartShiftTicks               int
+	GaveUp                         bool    // a renoncé à attendre une borne
 	WWait, WCost, WDepart          float64 // poids selon le profil (à posteriori du rechargement)
 }
 
@@ -20,6 +21,7 @@ type Summary struct {
 	MeanScore    float64
 	P10Score     float64
 	Jain         float64
+	AbandonRate  float64
 }
 
 func MinEnergy(distanceKm, kWhPerKm, reserveKWh float64) float64 {
@@ -81,7 +83,7 @@ func Summarize(ds []Departure) Summary {
 		return Summary{}
 	}
 
-	var reached, critical float64
+	var reached, critical, gaveUp float64
 	var sumScore float64
 	var sommeX, sommeX2 float64           // somme et somme des carrés pour l'indice de Jain
 	scores := make([]float64, 0, len(ds)) // tous les scores, pour le 10e centile
@@ -91,13 +93,17 @@ func Summarize(ds []Departure) Summary {
 		target := math.Max(d.TargetKWh, d.MinKWh)
 
 		// est ce que l'on a atteint l'objectif
-		if d.ReceivedKWh >= target-0.02 { // tolérance de 20 Wh : un véhicule se débranche dès qu'il lui manque moins de 0,01 kW
+		if d.ReceivedKWh >= target-0.02 { // tolérance de 20 Wh : un véhicule se débranche dès qu'il lui manque moins de 0,01 kWh
 			reached++
 		}
 
 		// est ce que l'on a atteint le minimum requis
 		if d.ReceivedKWh < d.MinKWh {
 			critical++
+		}
+
+		if d.GaveUp {
+			gaveUp++
 		}
 
 		s := Score(d)
@@ -128,5 +134,7 @@ func Summarize(ds []Departure) Summary {
 		MeanScore:    sumScore / n,
 		P10Score:     scores[len(scores)/10], // score à 10 % de la liste triée
 		Jain:         jain,
+		AbandonRate:  gaveUp / n,
 	}
 }
+
