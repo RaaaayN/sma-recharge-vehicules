@@ -90,7 +90,7 @@ type Hypotheses struct {
 // c'est la vraie session (urgence, niveau de batterie) qui fait la différence entre un Urgent et un Flexible.
 func DefaultHypotheses() Hypotheses {
 	return Hypotheses{
-		Weights: [NbProfiles]float64{0.25, 0.50, 0.25}, // un site de bureaux est dominé par les navetteurs
+		Weights: [NbProfiles]float64{0.60, 0.20, 0.20}, // centre-ville : surtout des séjours courts (bureaux : 0.25, 0.50, 0.25)
 		Batteries: []BatteryClass{
 			{CapacityKWh: 40, MaxPowerKW: 7.4, Weight: 0.30}, // citadines
 			{CapacityKWh: 52, MaxPowerKW: 7.4, Weight: 0.30}, // compactes

@@ -82,7 +82,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 	return agt.FixedPricePolicy{Price: config.FixedPriceEurKWh, Strategy: strategy}, nil
 }
 
-// chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
+// chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions, par défaut) ou random
 func chooseFleet(name string, n int, seed uint64, mix string, acnDeparture bool, day, days int, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
@@ -247,13 +247,13 @@ func printResults(e *env.Environment, vehicles []*agt.Vehicle, policy agt.Chargi
 func main() {
 	// les flags c'est les paramètres modifiables en ligne de commande
 	policyName := flag.String("policy", "market", "market, fcfs, edf, llf, lowsoc, equal, ou hybrid-<stratégie> (ex : hybrid-edf)") // market est la stratégie par défaut si aucun argument n'est donné
-	fleetName := flag.String("fleet", "random", "random (flotte aléatoire) ou acn (vraies sessions ACN-Data)")
+	fleetName := flag.String("fleet", "acn", "random (flotte aléatoire) ou acn (vraies sessions ACN-Data)")
 	pSite := flag.Float64("psite", config.MaxSitePowerKW, "puissance maximale du site (kW)")
 	n := flag.Int("n", config.NbVehicles, "nombre de véhicules sur la journée")
 	seed := flag.Uint64("seed", config.Seed, "graine : même graine = mêmes véhicules")
 	days := flag.Int("days", 1, "nombre de jours : les mêmes usagers reviennent chaque jour, avec les mêmes menteurs")
 	memoryName := flag.String("memory", "", "avec -days, si une voiture part d'habitude après l'heure annoncée : corrige (le manager décale cette heure) ou punit (elle passe après les autres)")
-	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 25,50,25)")
+	mix := flag.String("mix", "", "flotte acn : parts des profils Urgent,Navetteur,Flexible, ex. 60,25,15 (par défaut 60,20,20)")
 	liarShare := flag.Float64("liars", 0, "part des usagers qui mentent au manager (0 à 1) avec -lie et -liewtp")
 	lieHours := flag.Float64("lie", 2, "avance du départ annoncé par les menteurs, en heures (0 : ils disent la vérité)")
 	lieWTP := flag.Float64("liewtp", 1, "les menteurs répondent au marché comme si leur prix max était multiplié par ce facteur (1 : ils disent la vérité)")

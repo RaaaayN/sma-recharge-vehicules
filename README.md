@@ -6,19 +6,20 @@ go mod init sma
 Depuis la racine du dépôt :
 
 ```bash
-go run ./cmd/simulation -policy=edf -fleet=acn
+go run ./cmd/simulation -policy=edf                          # centre-ville (par défaut)
+go run ./cmd/simulation -policy=edf -n 30 -mix=25,50,25      # parking de bureaux
 ```
 
 | Option | Valeurs | Par défaut |
 |---|---|---|
 | `-policy` | `market`, `fcfs`, `edf`, `llf`, `lowsoc`, `equal` | `market` |
-| `-fleet` | `acn` (vraies sessions ACN-Data) ou `random` (flotte aléatoire) | `random` |
+| `-fleet` | `acn` (vraies sessions ACN-Data) ou `random` (flotte aléatoire) | `acn` |
 | `-psite` | puissance maximale du site, en kW | 40 |
-| `-n` | nombre de véhicules sur la journée | 30 |
+| `-n` | nombre de véhicules sur la journée | 50 |
 | `-seed` | graine (même graine = mêmes véhicules) | 42 |
 | `-days` | nombre de jours simulés. Les mêmes usagers reviennent chaque jour, avec les mêmes menteurs | 1 |
 | `-memory` | avec `-days` : le manager retient de combien chaque voiture part après l'heure annoncée. `corrige` : il ajoute ce retard à l'heure qu'elle annonce, ou `punit` : elle passe après les autres. Marche seulement avec `edf` et `llf` | non |
-| `-mix` | flotte `acn` : parts Urgent,Navetteur,Flexible, ex. `60,25,15` | `25,50,25` |
+| `-mix` | flotte `acn` : parts Urgent,Navetteur,Flexible, ex. `60,25,15` | `60,20,20` |
 | `-liars` | part des usagers qui mentent au manager (0 à 1), sur ce que disent `-lie` et `-liewtp` | 0 |
 | `-lie` | avance du départ annoncé par les menteurs, en heures (0 = ils disent la vérité) | 2 |
 | `-liewtp` | WTP annoncée par les menteurs = vraie WTP x ce facteur (1 = ils disent la vérité, 1.5 = ils font croire que leur prix max est 50% plus haut que le vrai) | 1 |

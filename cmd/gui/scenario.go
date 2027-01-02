@@ -60,7 +60,7 @@ func choosePolicy(name string) (agt.ChargingPolicy, error) {
 	return agt.FixedPricePolicy{Price: config.FixedPriceEurKWh, Strategy: strategy}, nil
 }
 
-// chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions) ou random (par défaut)
+// chooseFleet renvoie la flotte demandée en ligne de commande : acn (vraies sessions, par défaut) ou random
 func chooseFleet(name string, n int, seed uint64, mix string, e *env.Environment) []*agt.Vehicle {
 	if name == "acn" {
 		sessions, err := simu.ReadSessions("data/sessions_acn.csv")
